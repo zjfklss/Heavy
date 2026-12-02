@@ -221,12 +221,16 @@ void outpost_direction_correction()
       target.update(visible, stamp);
     }
   };
-  feed(+1, 3.0);
+  feed(+1, 0.2);
+  require(!target.outpost_direction_confirmed(), "Direction is unconfirmed right after lock-on");
+  feed(+1, 2.8);
   require(target.state(), "Outpost stays tracked while spinning forward");
   require(target.ekf_x()[7] > 1.0, "Forward spin gives positive w");
+  require(target.outpost_direction_confirmed(), "Observed rotation confirms the direction");
   feed(-1, 4.0);
   require(target.state(), "Outpost stays tracked after the spin reverses");
   require(target.ekf_x()[7] < -1.0, "Reversed spin flips the sign of w");
+  require(target.outpost_direction_confirmed(), "Reversed direction is confirmed again");
 }
 
 void repeated_outpost_window(const std::string & config_path, const YAML::Node & config)
@@ -237,6 +241,14 @@ void repeated_outpost_window(const std::string & config_path, const YAML::Node &
   require(!trajectory.unsolvable, "Synthetic outpost trajectory");
   const double initial_angle = -angular_speed * (config["shoot_delay"].as<double>() + trajectory.fly_time) - 0.005;
   const auto armor = observation(auto_aim::outpost, initial_angle);
+  {  // 云台还没到位(pitch 差 1°)：窗口内也不开火
+    const Eigen::VectorXd covariance = Eigen::VectorXd::Constant(11, 0.001);
+    const auto start = hero::Clock::now();
+    auto_aim::Target target(armor, start, 0.2765, 3, covariance, 0, 0, angular_speed);
+    auto_outpost::Shooter shooter(config_path);
+    const auto command = shooter.shoot({target}, start, speed, false, {0, -trajectory.pitch + 1 / 57.3, 0});
+    require(command.control && !command.shoot, "Unsettled gimbal does not fire");
+  }
   const Eigen::VectorXd covariance = Eigen::VectorXd::Constant(11, 0.001);
   const auto start = hero::Clock::now();
   auto_aim::Target target(armor, start, 0.2765, 3, covariance, 0, 0, angular_speed);

@@ -49,7 +49,7 @@ ctest --test-dir build --output-on-failure
 ./build/hero --no-fire --show        # 实车跟踪 + 调试窗，但永不发射
 ./build/hero                         # 正式运行
 ```
-
+-
 建议顺序：`--check-config` → `--camera-test` → `--no-fire --show` 确认跟踪和角度方向正确 → 去掉 `--no-fire`。
 
 | 参数 | 作用 |

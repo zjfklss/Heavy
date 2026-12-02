@@ -92,6 +92,10 @@ private:
   double max_shoot_angle_;
   double outpost_fire_window_ = 0.01;   // 前哨站开火相位窗口 rad（配置 outpost_fire_window，缺省 0.01）
   double fire_refractory_ratio_ = 0.5;  // 两次开火最小间隔 = 该比例 × 相邻两块板经过的时间
+  // 定头开火前要求云台已到位：|指令 - 云台| 不超过这两个值(rad)才开火，<=0 关闭。
+  // 0.006 rad ≈ 0.34°，6 m 处约 21 mm，留给装甲板(半高/半宽约 60 mm 减去弹丸半径)足够余量。
+  double settle_error_yaw_ = 0.006;
+  double settle_error_pitch_ = 0.006;
   std::chrono::steady_clock::time_point last_fire_{};
   // 前哨站定头：跨 tracker 重置保持中心与最高层高度，避免每次重建都重新跟随第一块看到的板
   bool outpost_latched_ = false;
@@ -103,6 +107,11 @@ private:
   std::chrono::steady_clock::time_point decide_time_{};
   int last_hit_id_ = -1;
   int lock_id_ = -1;
+  // 弹道诊断日志：决策线程约每毫秒跑一次，这里限频到 10 Hz；开火那一帧总是打印。
+  std::chrono::steady_clock::time_point last_ballistics_log_{};
+  void log_ballistics(
+    const char * mode, std::chrono::steady_clock::time_point now, double bullet_speed, double distance,
+    double height, double fly_time, double pitch, double gimbal_pitch, bool fire, double yaw_error);
   bool exit_;
   std::thread when_to_fire_;
   tools::ThreadSafeQueue<shooter_info> queue_0_, queue_1_, queue_2_;

@@ -52,6 +52,8 @@ Shooter::Shooter(const std::string & config_path) : exit_{false}, queue_0_(500),
   max_shoot_angle_ = yaml["max_shoot_angle"].as<double>();
   if (yaml["outpost_fire_window"]) outpost_fire_window_ = yaml["outpost_fire_window"].as<double>();
   if (yaml["fire_refractory_ratio"]) fire_refractory_ratio_ = yaml["fire_refractory_ratio"].as<double>();
+  if (yaml["settle_error_yaw"]) settle_error_yaw_ = yaml["settle_error_yaw"].as<double>();
+  if (yaml["settle_error_pitch"]) settle_error_pitch_ = yaml["settle_error_pitch"].as<double>();
 }
 
 // 对于outpost，我们要打的位置AimPoint
@@ -202,6 +204,15 @@ io::Command Shooter::shoot(
       return {false, false, 0, 0};
     }
     auto pitch = trajectory0.pitch + pitch_offset_;  // pitch瞄准装甲板正对时的位置
+    // 云台是否已经停在瞄准点上。定头打法只在板子转到枪口前的一瞬间开火，此时云台若还没到位(刚加锁、
+    // 刚换层、后坐力回弹)，弹丸必然偏。实车日志里约 16% 的开火时 pitch 偏差 >0.3°，个别达十几度。
+    // pitch 用"抬头为正"比较：指令 pitch 与云台 -ypr[1]；与 direction_ 无关(direction_ 只是发给电控的符号)。
+    const double yaw_error = tools::limit_rad(yaw - ypr[0]);
+    const double pitch_error = pitch + ypr[1];
+    const bool settled = (settle_error_yaw_ <= 0 || std::abs(yaw_error) <= settle_error_yaw_) &&
+                         (settle_error_pitch_ <= 0 || std::abs(pitch_error) <= settle_error_pitch_);
+    // 前哨站转向还没被实际观测确认：开火窗口可能整个反了，只瞄不打
+    const bool direction_ok = target.name != auto_aim::outpost || target.outpost_direction_confirmed();
 
     debug_aim_point_ = {true, {xyz0[0], xyz0[1], xyz0[2], 0}};
 
@@ -238,9 +249,18 @@ io::Command Shooter::shoot(
               continue;
           }
           if (target.name == auto_aim::outpost && target.temp_lost_count() > 60) continue;  // 约0.75s没看到任何板：不盲打
+          if (!direction_ok || !settled) {
+            tools::logger()->info(
+              "[Shooter] fire blocked: armor={} direction_ok={} yaw_err={:.3f}deg pitch_err={:.3f}deg", aim_id,
+              direction_ok ? 1 : 0, yaw_error * 57.3, pitch_error * 57.3);
+            continue;
+          }
           last_fire_ = t_decide;
           if (target.name == auto_aim::outpost) outpost_fired_ = t_decide;
           io::Command command = {true, true, yaw, direction_ * pitch};
+          log_ballistics(
+            target.name == auto_aim::outpost ? "outpost" : "top", t_decide, bullet_speed, d0, xyz0[2],
+            trajectory0.fly_time, pitch, -ypr[1], true, yaw_error);
           // data["shoot"] = 1;
           // plotter.plot(data);
           if (target_rotate.name == auto_aim::outpost) {
@@ -260,6 +280,9 @@ io::Command Shooter::shoot(
     }
     last_hit_id_ = -1;
     io::Command command = {true, false, yaw, direction_ * pitch};
+    log_ballistics(
+      target.name == auto_aim::outpost ? "outpost" : "top", t_decide, bullet_speed, d0, xyz0[2],
+      trajectory0.fly_time, pitch, -ypr[1], false, yaw_error);
     data["shoot"] = 0;
     plotter.plot(data);
     return command;
@@ -327,14 +350,34 @@ io::Command Shooter::shoot(
 
     bool is_fire = false;
     if ((std::abs(ypr[0] - yaw) < max_fire_error_yaw_) && (std::abs(ypr[1] - direction_ * pitch) < max_fire_error_pitch_)) {
-      // is_fire = true;
+      is_fire = true;
       // tools::logger()->info("########## fire ##########");
     }
 
     io::Command command = {true, is_fire, yaw, direction_ * pitch};
+    log_ballistics(
+      "move", to_now ? std::chrono::steady_clock::now() : t_img, bullet_speed, d1, xyz1[2],
+      trajectory1.fly_time, pitch, -ypr[1], is_fire, tools::limit_rad(yaw - ypr[0]));
 
     return command;
   }
+}
+
+// 打印本次弹道解算的输入输出，用于排查远距离偏高/偏低：
+//   speed  解算用的弹速(m/s，已平滑)    d  水平距离(m)    h  瞄准点相对云台的高度(m)
+//   fly    飞行时间(s)    pitch  指令 pitch(度，含 pitch_offset，抬头为正)    gimbal  当前云台 pitch(度)
+//   yaw_err  指令 yaw 减当前云台 yaw(度)，用来排查左右偏
+void Shooter::log_ballistics(
+  const char * mode, std::chrono::steady_clock::time_point now, double bullet_speed, double distance,
+  double height, double fly_time, double pitch, double gimbal_pitch, bool fire, double yaw_error)
+{
+  if (!fire && now - last_ballistics_log_ < std::chrono::milliseconds(100)) return;
+  last_ballistics_log_ = now;
+  tools::logger()->info(
+    "[Ballistics] mode={} fire={} speed={:.2f} d={:.3f} h={:.3f} fly={:.3f} pitch={:.3f}deg gimbal={:.3f}deg "
+    "yaw_err={:.3f}deg offset={:.3f}deg drag={:.4f}",
+    mode, fire ? 1 : 0, bullet_speed, distance, height, fly_time, pitch * 57.3, gimbal_pitch * 57.3,
+    yaw_error * 57.3, pitch_offset_ * 57.3, drag_);
 }
 
 // AimPoint Shooter::choose_aim_point(const auto_aim::Target & target)

@@ -41,6 +41,7 @@ Target::Target(
 
   ekf_ = tools::ExtendedKalmanFilter(x0, P0, x_add);
   if (name == outpost) layer_heights_[0] = xyz[2];
+  dir_confirmed_ = (name == outpost && w != 0);  // 单方向前哨站模式：转向由调用者给定
 }
 
 Target::Target(
@@ -76,6 +77,7 @@ void Target::set_target(
   dir_has_last_ = false;
   dir_acc_ = dir_time_ = 0;
   dir_bad_windows_ = 0;
+  dir_confirmed_ = false;
   temp_lost_count_ = 0;
   t_ = t;
   const Eigen::VectorXd & xyz = armor->xyz_in_world;
@@ -97,9 +99,11 @@ void Target::set_target(
   // tools::logger()->info("set to: {}", ekf_x()[7]);
 }
 
-// 前哨站独有：进入 TRACKING 时调用一次，把 w 设成 ±0.8π(前哨站的实际转速约 2.51 rad/s)，符号取当时滤波器的估计。
+// 前哨站独有：进入 TRACKING 后调用，把 w 设成 ±0.8π(前哨站的实际转速约 2.51 rad/s)，符号取当时滤波器的估计。
 // 目的是防止远距离时滤波器估出的 w 太小，被误认为不旋转。
-// 注意：设完之后 w 的过程噪声为 0，滤波器不会再改它；如果符号设错或前哨站后来反转，需要靠转向监测纠正。
+// 估计转速 |w| < 1 rad/s 时符号不可信(实车日志里出现过按 0.11、-0.35 定出反向的情况)，这时不设定，
+// 保留 need_set_w_，之后每帧(update)重试，滤波器继续从观测学习 w。
+// 注意：设完之后 w 的过程噪声为 0；如果符号设错或前哨站后来反转，需要靠转向监测纠正。
 void Target::set_w()  // 前哨站独有，用前五帧的结果给一个w，防止远距离不认为它在旋转
 {
   // x vx y vy z vz a w r l h
@@ -111,15 +115,11 @@ void Target::set_w()  // 前哨站独有，用前五帧的结果给一个w，防
   double w_temp;
   Eigen::MatrixXd P0_temp;
 
-  if (std::abs(x[7]) > 0.1) {
-    w_temp = ((x[7] > 0) ? 1 : -1) * 0.8 * M_PI;
-    Eigen::VectorXd new_P0_dig_outpost{{0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.4, 0.01, 0.0001, 0, 0}};
-    P0_temp = new_P0_dig_outpost.asDiagonal();
-  } else {
-    w_temp = 0;
-    Eigen::VectorXd new_P0_dig_outpost{{0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.4, 0.01, 0.0001, 0, 0}};
-    P0_temp = new_P0_dig_outpost.asDiagonal();
-  }
+  constexpr double min_sign_rate = 1.0;  // rad/s，低于它不信任符号
+  if (std::abs(x[7]) < min_sign_rate) return;
+  w_temp = ((x[7] > 0) ? 1 : -1) * 0.8 * M_PI;
+  Eigen::VectorXd new_P0_dig_outpost{{0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.4, 0.01, 0.0001, 0, 0}};
+  P0_temp = new_P0_dig_outpost.asDiagonal();
   Eigen::VectorXd new_x0{{x[0], 0, x[2], 0, x[4], 0, x[6], w_temp, x[8], x[9], x[10]}};
 
   ekf_ = tools::ExtendedKalmanFilter(new_x0, P0_temp, x_add_);
@@ -288,6 +288,7 @@ void Target::update(const Armor * observation, std::chrono::steady_clock::time_p
   // tools::logger()->debug("id = {}", id);
 
   update_ypda(armor, id);
+  if (name == outpost && state_ == TRACKING && need_set_w_) set_w();  // 加锁时转速估计还太小：继续重试
   if (name == outpost && state_ == TRACKING) monitor_outpost_direction(armor, t);
 
   // 发散检测
@@ -326,11 +327,19 @@ void Target::monitor_outpost_direction(const Armor & armor, std::chrono::steady_
   if (std::abs(acc) < 0.7) { dir_bad_windows_ = 0; return; }
   const double observed_sign = acc > 0 ? 1.0 : -1.0;
   const double w = ekf_.x[7];
-  if (std::abs(w) >= 0.5 && (w > 0 ? 1.0 : -1.0) == observed_sign) { dir_bad_windows_ = 0; return; }
+  if (std::abs(w) >= 0.5 && (w > 0 ? 1.0 : -1.0) == observed_sign) {
+    dir_bad_windows_ = 0;
+    if (!dir_confirmed_) tools::logger()->info("[Target] outpost direction confirmed: w={:.3f}", w);
+    dir_confirmed_ = true;
+    return;
+  }
+  dir_confirmed_ = false;  // 观测到的转向与滤波器不一致：在纠正之前不再开火
   // 与滤波器转向相反(或滤波器认为不转)：连续两个窗口才翻转，避免噪声误判
   if (++dir_bad_windows_ < 2) return;
   dir_bad_windows_ = 0;
   ekf_.x[7] = observed_sign * 0.8 * M_PI;
+  if (need_set_w_) set_w();  // 还没正式加锁：按观测到的转向加锁(重置 w 的协方差)
+  dir_confirmed_ = true;  // 连续两个窗口都观测到这个转向
   tools::logger()->info("[Target] outpost direction corrected: w {:.3f} -> {:.3f}", w, ekf_.x[7]);
 }
 

@@ -29,8 +29,8 @@ namespace auto_aim
  * 丢帧超过 max_temp_lost_count 才回到 LOST。LOST 时滤波器会被整个重置。
  * 前哨站每转一圈会有板子短暂看不见，所以它的 temp_lost 上限单独设得更大(tracker.cpp)。
  *
- * 前哨站特例：w 在加锁时由 set_w() 一次性设定(符号取观测方向，大小固定 0.8π)，
- * 且过程噪声为 0，滤波器之后不会再改它；转向反了要靠 monitor_outpost_direction() 纠正。
+ * 前哨站特例：w 在加锁时由 set_w() 设定(符号取滤波器估计，大小 0.8π)，估计转速太小(符号不可信)时推迟到之后的帧；
+ * 过程噪声为 0，转向反了要靠 monitor_outpost_direction() 纠正。符号被实际观测确认之前不开火。
  */
 class Target
 {
@@ -41,6 +41,9 @@ public:
   bool jumped;
   int last_id;  // debug only
   int temp_lost_count() const { return temp_lost_count_; }
+  // 前哨站：转向已被装甲板朝向的实际变化确认过(见 monitor_outpost_direction)。没确认前 Shooter 不开火，
+  // 因为 w 的符号一旦是错的，开火窗口整个错位，必然打偏。
+  bool outpost_direction_confirmed() const { return dir_confirmed_ && !need_set_w_; }
 
   Target() = default;
   Target(
@@ -78,7 +81,7 @@ private:
   Eigen::MatrixXd P0_;
   double w_;
   double r_;
-  int need_set_w_;
+  int need_set_w_ = 0;
   // 前哨站转向监测：w 在加锁时一次性设定且过程噪声为0，前哨站反转后不会自己改回来
   bool dir_has_last_ = false;
   double dir_last_yaw_ = 0;
@@ -86,6 +89,7 @@ private:
   double dir_acc_ = 0;     // 窗口内装甲板朝向净转角 rad
   double dir_time_ = 0;    // 窗口已累计时间 s
   int dir_bad_windows_ = 0;
+  bool dir_confirmed_ = false;
   void monitor_outpost_direction(const Armor & armor, std::chrono::steady_clock::time_point t);
   std::array<std::optional<double>, 3> layer_heights_{};
   std::function<Eigen::VectorXd(const Eigen::VectorXd &, const Eigen::VectorXd &)> x_add_;
