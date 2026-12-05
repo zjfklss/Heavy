@@ -239,6 +239,7 @@ void repeated_outpost_window(const std::string & config_path, const YAML::Node &
   const double angular_speed = 2.5;
   tools::Trajectory trajectory(speed, 5 - 0.2765, 0.5, config["k_air_resistance"].as<double>());
   require(!trajectory.unsolvable, "Synthetic outpost trajectory");
+  const double yaw_bias = config["yaw_offset"].as<double>() / 57.3;
   const double initial_angle = -angular_speed * (config["shoot_delay"].as<double>() + trajectory.fly_time) - 0.005;
   const auto armor = observation(auto_aim::outpost, initial_angle);
   {  // 云台还没到位(pitch 差 1°)：窗口内也不开火
@@ -246,14 +247,14 @@ void repeated_outpost_window(const std::string & config_path, const YAML::Node &
     const auto start = hero::Clock::now();
     auto_aim::Target target(armor, start, 0.2765, 3, covariance, 0, 0, angular_speed);
     auto_outpost::Shooter shooter(config_path);
-    const auto command = shooter.shoot({target}, start, speed, false, {0, -trajectory.pitch + 1 / 57.3, 0});
+    const auto command = shooter.shoot({target}, start, speed, false, {yaw_bias, -trajectory.pitch + 1 / 57.3, 0});
     require(command.control && !command.shoot, "Unsettled gimbal does not fire");
   }
   const Eigen::VectorXd covariance = Eigen::VectorXd::Constant(11, 0.001);
   const auto start = hero::Clock::now();
   auto_aim::Target target(armor, start, 0.2765, 3, covariance, 0, 0, angular_speed);
   auto_outpost::Shooter shooter(config_path);
-  const Eigen::Vector3d ypr{0, -trajectory.pitch, 0};
+  const Eigen::Vector3d ypr{yaw_bias, -trajectory.pitch, 0};
   const auto command = shooter.shoot({target}, start, speed, false, ypr);
   require(command.control && command.shoot, "Highest layer enters first fire window");
   const auto same_window = shooter.shoot({target}, start + std::chrono::milliseconds(1), speed, false, ypr);
@@ -264,6 +265,57 @@ void repeated_outpost_window(const std::string & config_path, const YAML::Node &
   require(shooter.shoot({target}, start + period, speed, false, ypr).shoot,
           "Same highest armor can fire on its next revolution");
   require(!shooter.shoot({}, start + period, speed, false, ypr).control, "No target clears command");
+}
+
+// 静止/平动目标：瞄准点相同且云台到位时必须给出开火信号；pitch 没到位则不开火。
+// 这条回归防止把云台 pitch 反馈的符号再次写反（ypr[1] 负表示抬头）。
+void static_target_fire(const std::string & config_path, const YAML::Node & config)
+{
+  const double speed = 15.8;
+  const Eigen::VectorXd covariance = Eigen::VectorXd::Constant(11, 0.001);
+  const auto start = hero::Clock::now();
+  const auto armor = observation(auto_aim::three);
+  auto_aim::Target target(armor, start, 0.2, 4, covariance, 0, 0, 0);
+  const auto aim = target.armor_xyza_list()[0];
+  const double distance = std::hypot(aim[0], aim[1]);
+  tools::Trajectory trajectory(speed, distance, aim[2], config["k_air_resistance"].as<double>());
+  require(!trajectory.unsolvable, "Synthetic static trajectory");
+  const double yaw = std::atan2(aim[1], aim[0]) + config["yaw_offset"].as<double>() / 57.3;
+  auto_outpost::Shooter shooter(config_path);
+  const Eigen::Vector3d aligned{yaw, -trajectory.pitch, 0};
+  const auto command = shooter.shoot({target}, start, speed, false, aligned);
+  require(command.control && command.shoot, "Static target fires once gimbal is aligned");
+  const Eigen::Vector3d misaligned{yaw, -trajectory.pitch + 0.15, 0};
+  const auto blocked = shooter.shoot({target}, start, speed, false, misaligned);
+  require(blocked.control && !blocked.shoot, "Static target does not fire while pitch is unsettled");
+  // 云台 yaw 差 3° 时不应开火：旧门限 0.2 rad(11.5°) 会放行，6 m 处对应约 30 cm 横向偏差
+  const Eigen::Vector3d yaw_off{yaw + 0.05, -trajectory.pitch, 0};
+  const auto yaw_blocked = shooter.shoot({target}, start, speed, false, yaw_off);
+  require(yaw_blocked.control && !yaw_blocked.shoot, "Static target does not fire while yaw is unsettled");
+  // 刚开过一发：哪怕再次对准，最小间隔内也不能连发
+  const auto too_soon = shooter.shoot({target}, start + std::chrono::milliseconds(50), speed, false, aligned);
+  require(too_soon.control && !too_soon.shoot, "Static target respects minimum fire interval");
+  const auto later = shooter.shoot({target}, start + std::chrono::milliseconds(250), speed, false, aligned);
+  require(later.control && later.shoot, "Static target fires again after minimum fire interval");
+}
+
+// 静止的 outpost：不能因为名字是 outpost 就走定头等相位窗口，否则永远不开火。
+void static_outpost_fire(const std::string & config_path, const YAML::Node & config)
+{
+  const double speed = 15.8;
+  const Eigen::VectorXd covariance = Eigen::VectorXd::Constant(11, 0.001);
+  const auto start = hero::Clock::now();
+  const auto armor = observation(auto_aim::outpost);
+  auto_aim::Target target(armor, start, 0.2765, 3, covariance, 0, 0, 0);
+  require(!target.outpost_direction_confirmed(), "Stationary outpost has no confirmed direction");
+  const auto aim = target.armor_xyza_list()[0];
+  const double distance = std::hypot(aim[0], aim[1]);
+  tools::Trajectory trajectory(speed, distance, aim[2], config["k_air_resistance"].as<double>());
+  require(!trajectory.unsolvable, "Synthetic stationary outpost trajectory");
+  const Eigen::Vector3d aligned{std::atan2(aim[1], aim[0]) + config["yaw_offset"].as<double>() / 57.3, -trajectory.pitch, 0};
+  auto_outpost::Shooter shooter(config_path);
+  const auto command = shooter.shoot({target}, start, speed, false, aligned);
+  require(command.control && command.shoot, "Stationary outpost fires by direct aim");
 }
 }
 int main(int argc, char ** argv)
@@ -278,13 +330,15 @@ int main(int argc, char ** argv)
     tracking_continuity();
     outpost_direction_correction();
     repeated_outpost_window(argv[1], config);
+    static_target_fire(argv[1], config);
+    static_outpost_fire(argv[1], config);
     tools::ThreadSafeQueue<int> queue(2);
     auto waiter = std::async(std::launch::async, [&] {
       try { queue.pop(); return false; } catch (const std::runtime_error &) { return true; }
     });
     queue.close();
     require(waiter.wait_for(std::chrono::seconds(1)) == std::future_status::ready && waiter.get(), "Queue close wakes consumer");
-    std::cout << "PASS protocol, feedback, pose, layers, ballistics, serial transport, tracking, outpost direction, repeated fire windows, queue shutdown\n";
+    std::cout << "PASS protocol, feedback, pose, layers, ballistics, serial transport, tracking, outpost direction, repeated fire windows, static target fire, static outpost fire, queue shutdown\n";
     return 0;
   } catch (const std::exception & error) { std::cerr << error.what() << '\n'; return 1; }
 }

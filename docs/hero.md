@@ -54,7 +54,9 @@
 | `serial.device` / `baud_rate` | `/dev/ttyUSB0` / 921600 | 与 ROS2 分支相同 |
 | `serial.bullet_speed` | 15.8 | 无反馈时的后备弹速；ROS2 为 15.9 |
 | `shoot_delay` | 0.075 | 发射指令到弹丸出膛的延迟补偿 |
-| `yaw_offset` / `pitch_offset` | 0 / 0 | 单位度 |
+| `yaw_offset` / `pitch_offset` | 0 / 0 | 单位度；枪口相对云台零位的固定偏差靠这两个值校正 |
+| `settle_error_yaw` / `settle_error_pitch` | 0.006 / 0.006 | 开火前云台到位门限，rad（约 0.34°），定头和平动共用 |
+| `move_fire_interval` | 0.15 | 平动/静止目标两次开火最小间隔，s；防止每帧重复发火 |
 | `layer_height_threshold` | 0.04 | 前哨站两层高差小于此值时按当前 pitch 选层，见第 7.3 节第 3 条 |
 | `enemy_color` | blue | 仅无串口反馈时的后备；离线回放红方录像要改成 red |
 
@@ -121,7 +123,24 @@
 4. **反陀螺转向不对称。** ROS2 的 `v_yaw < 1` 少了绝对值，已修。本分支用 `std::abs(ekf_x[7]) > 1` 判旋转，开火窗口乘了转向符号，没有这个问题。
 5. **本分支自身的疑点。**
    - `tasks/auto_outpost/shooter.cpp:98,100` 的 `get_top_front` 写成了 `center_yaw - armors[i][3] / w`，按上下文应为 `(center_yaw - armors[i][3]) / w`；影响转速低于 3 rad/s 时选哪块板。
-   - 平动目标的开火判断 `is_fire = true` 被注释掉了（`tasks/auto_outpost/shooter.cpp:267`），所以不旋转的目标只瞄准不发射。
+   - 平动/静止目标已在 `Shooter::shoot()` 里自动开火：云台对准瞄准点后 `is_fire = true`；开火前按"抬头为正"比较 pitch 误差，与此前注释掉该赋值的旧版本不同。开火门限统一用 `settle_error_*`（默认 0.34°），并受 `move_fire_interval` 最小间隔约束。
+
+### 7.4 弹着点偏右下：先看日志再调零位
+
+`[Ballistics]` 日志每次开火都会打印 `yaw_err` 和 `pitch_err`（单位度）。排查顺序：
+
+1. **开火瞬间是否真的对准。** 云台反馈与指令的偏差必须接近 0。旧版平动分支用 `max_fire_error_*`（11.5°/5.7°）当门限，实车日志里出现过 yaw 差 3～10° 仍开火：6 m 处 3° 就相当于 30 cm 横向偏差。现在定头和平动统一用 `settle_error_*`（0.34°），并加了 `move_fire_interval` 防止每帧重复发火。
+2. **弹速是否可信。** 若日志里 `speed` 一直精确等于 `serial.bullet_speed`（15.8），说明下位机没有反馈真实弹速，弹道下坠量会算错，表现为稳定偏高或偏低。先确认 0x5A 反馈第 [10..13] 字节，必要时用实弹测速后改默认值。
+3. **枪口零位与手眼。** 云台确实对准（日志里 `yaw_err` / `pitch_err` 都小于 0.34°）、弹速也正确，但弹着点仍**固定**偏向一侧，属于机械零位偏差：视觉按"目标相对云台轴心的方位角"发指令，弹丸实际沿枪口方向飞，枪口与云台轴心不重合就会有固定偏差。用 `yaw_offset` / `pitch_offset` 补偿即可（`configs/hero.yaml` 里默认都是 0，实车必须标定）。
+
+   标定方法：把靶标放在已知距离（例如 6 m），打一轮后量出弹着点相对靶心的横向、纵向偏差，用换算工具直接得到配置值：
+
+   ```bash
+   python3 calibration/zero_offset.py --distance 6.0 --right 12 --down 5
+   # 输出：yaw_offset: 1.146 / pitch_offset: 0.477
+   ```
+
+   参数 `--right` 右偏为正、`--down` 下偏为正；`yaw` 增大对应左转，所以右偏得到正的 `yaw_offset`。已经调过的值用 `--yaw-now` / `--pitch-now` 传入，工具会在此基础上给下一档建议。改完 `configs/hero.yaml` 后重新编译 `hero` 并重启，再打一轮量偏差，重复一两次即可收敛。注意这两个值只影响发射角，不改变世界坐标解算；若换相机或动过相机安装，要先重做手眼标定（`R_camera2gimbal` / `t_camera2gimbal`）。
 
 ## 8. 历史状态
 

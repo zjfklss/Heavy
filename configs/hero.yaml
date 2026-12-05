@@ -56,20 +56,21 @@ use_roi: false                                # 是否只在 ROI 区域内做 YO
 roi: {x: 0, y: 0, width: 1440, height: 1080}  # ROI 区域（左上角坐标与宽高），单位：像素
 
 # ==================== 瞄准 / 射击 ====================
-yaw_offset: 0                 # yaw 补偿，单位：度
+yaw_offset: 1.005             # yaw 补偿，单位：度；5.7 m 右偏 10 cm 实测标定（yaw 增大=左转，右偏填正）
 pitch_offset: 0               # pitch 补偿，单位：度
 direction: 1                  # pitch 正方向：气动发射为 1，摩擦轮为 -1
 shoot_delay: 0.075            # 发出开火指令到弹丸实际射出的延迟，单位：s
 mouse_to_fire: 0.075          # 鼠标操控时，发射命令到摩擦轮减速（弹丸射出）的延迟，单位：s
 k_air_resistance: 0.0068      # 弹道模型的空气阻力系数
 layer_height_threshold: 0.04  # 已弃用：前哨站现在固定打最高层，不再按该阈值就近换层。仅为兼容旧配置/测试保留，单位：m
-max_fire_error_yaw: 0.2       # 允许开火的最大 yaw 跟随误差，单位：rad
-max_fire_error_pitch: 0.1     # 允许开火的最大 pitch 跟随误差，单位：rad
+max_fire_error_yaw: 0.2       # 旧配置字段，已弃用：开火到位判断改用 settle_error_yaw / settle_error_pitch
+max_fire_error_pitch: 0.1     # 旧配置字段，已弃用：开火到位判断改用 settle_error_yaw / settle_error_pitch
 max_shoot_angle: 40           # 装甲板相对正对方向的最大可击打角度，超过则换打另一块，单位：度
 outpost_fire_window: 0.01     # 前哨站开火相位窗口，单位：rad（0.01≈0.57°；旧版 jlauto-aim 为 8~12°）。不写则默认 0.01
 fire_refractory_ratio: 0.5    # 防连发：两次开火最小间隔 = 该比例 × 相邻两块板经过的时间；0 关闭。不写则默认 0.5
 settle_error_yaw: 0.006       # 定头开火前要求云台已到位：|指令 yaw - 云台 yaw| 上限，单位：rad（0.006≈0.34°）；<=0 关闭。不写则默认 0.006
 settle_error_pitch: 0.006     # 同上，pitch 上限，单位：rad；<=0 关闭。不写则默认 0.006
+move_fire_interval: 0.15      # 平动/静止目标两次开火的最小间隔，单位：s；<=0 关闭。不写则默认 0.15
 
 # ==================== 下位机串口通信 ====================
 serial:

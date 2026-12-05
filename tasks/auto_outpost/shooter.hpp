@@ -15,9 +15,9 @@
  *
  * 数据流：Tracker(滤波后的 Target) -> Shooter::shoot() -> io::Command -> 串口 -> 电控。
  * 英雄的两种打法：
- *   1) 目标在旋转(小陀螺/前哨站)：定头。云台固定瞄旋转中心正前方，等对应装甲板转到枪口前再开火。
- *   2) 目标平动：直接瞄装甲板，当前版本不自动开火(is_fire 恒为 false，由操作手手动开火)。
- * 前哨站一律走"定头"，细节见 shoot() 与 get_outpost_front() 的注释。
+ *   1) 目标确实在旋转(小陀螺/前哨站)：定头。云台固定瞄旋转中心正前方，等对应装甲板转到枪口前再开火。
+ *   2) 目标平动/静止（包括被识别成 outpost 但转速≈0、转向未确认的静止靶标）：直接瞄装甲板，云台到位后自动开火。
+ * 旋转前哨站走"定头"，细节见 shoot() 与 get_outpost_front() 的注释。
  */
 namespace auto_outpost
 {
@@ -96,6 +96,9 @@ private:
   // 0.006 rad ≈ 0.34°，6 m 处约 21 mm，留给装甲板(半高/半宽约 60 mm 减去弹丸半径)足够余量。
   double settle_error_yaw_ = 0.006;
   double settle_error_pitch_ = 0.006;
+  // 平动/静止目标：两次开火的最小间隔(s)。决策线程每几毫秒跑一次，没有这个门控会持续发 fire=1，
+  // 云台的微小抖动会直接变成弹丸散布；也能防止后坐力尚未恢复就打出下一发。<=0 关闭。
+  double move_fire_interval_ = 0.15;
   std::chrono::steady_clock::time_point last_fire_{};
   // 前哨站定头：跨 tracker 重置保持中心与最高层高度，避免每次重建都重新跟随第一块看到的板
   bool outpost_latched_ = false;
@@ -111,7 +114,8 @@ private:
   std::chrono::steady_clock::time_point last_ballistics_log_{};
   void log_ballistics(
     const char * mode, std::chrono::steady_clock::time_point now, double bullet_speed, double distance,
-    double height, double fly_time, double pitch, double gimbal_pitch, bool fire, double yaw_error);
+    double height, double fly_time, double pitch, double gimbal_pitch, bool fire, double yaw_error,
+    double pitch_error = 0);
   bool exit_;
   std::thread when_to_fire_;
   tools::ThreadSafeQueue<shooter_info> queue_0_, queue_1_, queue_2_;

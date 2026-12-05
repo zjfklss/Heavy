@@ -54,6 +54,7 @@ Shooter::Shooter(const std::string & config_path) : exit_{false}, queue_0_(500),
   if (yaml["fire_refractory_ratio"]) fire_refractory_ratio_ = yaml["fire_refractory_ratio"].as<double>();
   if (yaml["settle_error_yaw"]) settle_error_yaw_ = yaml["settle_error_yaw"].as<double>();
   if (yaml["settle_error_pitch"]) settle_error_pitch_ = yaml["settle_error_pitch"].as<double>();
+  if (yaml["move_fire_interval"]) move_fire_interval_ = yaml["move_fire_interval"].as<double>();
 }
 
 // 对于outpost，我们要打的位置AimPoint
@@ -173,7 +174,14 @@ io::Command Shooter::shoot(
   if (!std::isfinite(bullet_speed) || bullet_speed <= 10 || bullet_speed >= 20) return {false, false, 0, 0};
   auto ekf_x = target_predicted.ekf_x();
 
-  if (std::abs(ekf_x[7]) > 1 || target.name == auto_aim::outpost) {  // w 大于1就认为在旋转；前哨站一律定头
+  // 定头打法只在目标确实旋转时成立。前哨站若被识别出来但 EKF 估出的角速度接近 0、转向又未被
+  // 实际观测确认（例如静止靶标被识别为 outpost，或旋转已停止），等装甲板转到枪口前的相位窗口
+  // 永远不会出现，direction_ok 也永远为 false。这种目标改走下面的直接瞄准分支。
+  // 转速仍较大但方向未确认的前哨站保留原来的“只瞄不打”，避免用错误转向去套开火窗口。
+  const bool static_outpost = target.name == auto_aim::outpost && std::abs(ekf_x[7]) < 1.0 &&
+                              !target.outpost_direction_confirmed();
+  const bool fixed_head = std::abs(ekf_x[7]) > 1.0 || (target.name == auto_aim::outpost && !static_outpost);
+  if (fixed_head) {
     auto target_rotate = target;
     // 程序运行到这一句的时刻
     auto t_decide = to_now ? std::chrono::steady_clock::now() : t_img;
@@ -260,7 +268,7 @@ io::Command Shooter::shoot(
           io::Command command = {true, true, yaw, direction_ * pitch};
           log_ballistics(
             target.name == auto_aim::outpost ? "outpost" : "top", t_decide, bullet_speed, d0, xyz0[2],
-            trajectory0.fly_time, pitch, -ypr[1], true, yaw_error);
+            trajectory0.fly_time, pitch, -ypr[1], true, yaw_error, pitch_error);
           // data["shoot"] = 1;
           // plotter.plot(data);
           if (target_rotate.name == auto_aim::outpost) {
@@ -282,7 +290,7 @@ io::Command Shooter::shoot(
     io::Command command = {true, false, yaw, direction_ * pitch};
     log_ballistics(
       target.name == auto_aim::outpost ? "outpost" : "top", t_decide, bullet_speed, d0, xyz0[2],
-      trajectory0.fly_time, pitch, -ypr[1], false, yaw_error);
+      trajectory0.fly_time, pitch, -ypr[1], false, yaw_error, pitch_error);
     data["shoot"] = 0;
     plotter.plot(data);
     return command;
@@ -348,16 +356,32 @@ io::Command Shooter::shoot(
 
     auto pitch = trajectory1.pitch + pitch_offset_;
 
+    // 开火前确认云台已到位。yaw 用 limit_rad 处理 ±π 跨越；pitch 与定头分支保持一致，
+    // 统一用"抬头为正"比较：指令 pitch 为正表示抬头，而云台反馈 ypr[1] 为负表示抬头，
+    // 所以误差是 pitch + ypr[1]，与 direction_ 无关(direction_ 只是发给电控的符号)。
+    const double yaw_error = tools::limit_rad(yaw - ypr[0]);
+    const double pitch_error = pitch + ypr[1];
+    // 这里统一复用定头分支的 settle_error_* (默认 0.006 rad ≈ 0.34°，6 m 处约 20 mm)。
+    // 原先平动分支用的是 max_fire_error_* (0.2/0.1 rad ≈ 11.5°/5.7°)，实测日志里出现过
+    // 云台 yaw 差 3~10° 仍开火：6 m 处 3° 就是 30 cm 的横向偏差，正是"打偏"的主要来源。
+    // max_fire_error_* 保留只是为了兼容旧配置，不再参与开火判定。
+    const bool settled = (settle_error_yaw_ <= 0 || std::abs(yaw_error) <= settle_error_yaw_) &&
+                         (settle_error_pitch_ <= 0 || std::abs(pitch_error) <= settle_error_pitch_);
+    // 决策线程每 5 ms 跑一次。没有最小间隔就会每帧都发 fire=1：实测 4 分钟发了 31982 次开火请求，
+    // 云台的微小抖动直接变成弹丸散布，后坐力还没恢复就打出下一发，还会越打越偏。
+    const auto decide_now = to_now ? std::chrono::steady_clock::now() : t_img;
+    const bool refractory_ok = move_fire_interval_ <= 0 ||
+      std::chrono::duration<double>(decide_now - last_fire_).count() >= move_fire_interval_;
     bool is_fire = false;
-    if ((std::abs(ypr[0] - yaw) < max_fire_error_yaw_) && (std::abs(ypr[1] - direction_ * pitch) < max_fire_error_pitch_)) {
+    if (settled && refractory_ok) {
       is_fire = true;
-      // tools::logger()->info("########## fire ##########");
+      last_fire_ = decide_now;
     }
 
     io::Command command = {true, is_fire, yaw, direction_ * pitch};
     log_ballistics(
-      "move", to_now ? std::chrono::steady_clock::now() : t_img, bullet_speed, d1, xyz1[2],
-      trajectory1.fly_time, pitch, -ypr[1], is_fire, tools::limit_rad(yaw - ypr[0]));
+      "move", decide_now, bullet_speed, d1, xyz1[2],
+      trajectory1.fly_time, pitch, -ypr[1], is_fire, yaw_error, pitch_error);
 
     return command;
   }
@@ -369,15 +393,16 @@ io::Command Shooter::shoot(
 //   yaw_err  指令 yaw 减当前云台 yaw(度)，用来排查左右偏
 void Shooter::log_ballistics(
   const char * mode, std::chrono::steady_clock::time_point now, double bullet_speed, double distance,
-  double height, double fly_time, double pitch, double gimbal_pitch, bool fire, double yaw_error)
+  double height, double fly_time, double pitch, double gimbal_pitch, bool fire, double yaw_error,
+  double pitch_error)
 {
   if (!fire && now - last_ballistics_log_ < std::chrono::milliseconds(100)) return;
   last_ballistics_log_ = now;
   tools::logger()->info(
     "[Ballistics] mode={} fire={} speed={:.2f} d={:.3f} h={:.3f} fly={:.3f} pitch={:.3f}deg gimbal={:.3f}deg "
-    "yaw_err={:.3f}deg offset={:.3f}deg drag={:.4f}",
+    "yaw_err={:.3f}deg pitch_err={:.3f}deg yaw_off={:.3f}deg pitch_off={:.3f}deg drag={:.4f}",
     mode, fire ? 1 : 0, bullet_speed, distance, height, fly_time, pitch * 57.3, gimbal_pitch * 57.3,
-    yaw_error * 57.3, pitch_offset_ * 57.3, drag_);
+    yaw_error * 57.3, pitch_error * 57.3, yaw_offset_ * 57.3, pitch_offset_ * 57.3, drag_);
 }
 
 // AimPoint Shooter::choose_aim_point(const auto_aim::Target & target)

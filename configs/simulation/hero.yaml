@@ -49,6 +49,9 @@ k_air_resistance: 0.0068
 layer_height_threshold: 0.04
 max_fire_error_yaw: 0.2
 max_fire_error_pitch: 0.1
+settle_error_yaw: 0.006
+settle_error_pitch: 0.006
+move_fire_interval: 0.15
 max_shoot_angle: 40
 serial:
   device: /dev/ttyUSB0
