@@ -19,13 +19,12 @@ ros2 launch arm_exchange_sim arm_exchange_sim.launch.py
 
 | 插件 | 职责 |
 | --- | --- |
-| `CameraMountPlugin` | 对模拟相机安装 mocap 刚体施加简化并联机构运动学 |
 | `ArmExchangeTfPlugin` | 发布世界、底盘、机械臂、装配站、相机 TF |
 | `ArmPlugin` | 模拟下位机权限、机械臂反馈和 Host 轨迹力矩控制 |
 | `OperatorLogicPlugin` | 把原始操作输入转成模拟控制帧、底盘运动和相机控制 |
 | `StationPlugin` | 把校验后的装配站规则变量写到 MuJoCo 关节和执行器 |
 
-五个插件都在单个 `mujoco_simulator` 节点内执行；它们在 `simulation_config.yaml` 中的顺序就是每步回调顺序。
+四个插件都在单个 `mujoco_simulator` 节点内执行；它们在 `simulation_config.yaml` 中的顺序就是每步回调顺序。
 
 ## 运行时接口
 
@@ -104,9 +103,8 @@ flowchart TD
     world --> station_gt["exchange_station<br/>仿真真值"]
     base -. identity .-> chassis["chassis"]
     chassis -. "Rz(pi)" .-> arm["arm_base (b)"]
-    arm --> reduced["camera_reduced_frame"]
-    reduced -. 固定安装偏置 .-> lm["second_camera_left_mount"]
-    reduced -. 固定安装偏置 .-> rm["second_camera_right_mount"]
+    chassis -. 固定安装偏置 .-> lm["second_camera_left_mount"]
+    chassis -. 固定安装偏置 .-> rm["second_camera_right_mount"]
     lm --> ll["second_camera_left_link"]
     rm --> rl["second_camera_right_link"]
     ll -. 光学约定 .-> lo["second_camera_left_optical (cL)"]
@@ -129,7 +127,7 @@ flowchart TD
 
   classDef tfFrame fill:#eef6ff,stroke:#3973ac,color:#111;
   classDef modelFrame fill:#fff2cc,stroke:#c58a00,color:#111;
-  class world,base,station_gt,chassis,arm,reduced,lm,rm,ll,rl,lo,ro tfFrame;
+  class world,base,station_gt,chassis,arm,lm,rm,ll,rl,lo,ro tfFrame;
   class optical,reference,arm_model,frame6,tcp,task,target modelFrame;
 ```
 
@@ -146,11 +144,11 @@ T_b,t(target) = T_b,E T_E,s(state, roll) T_s,t
 
 当前 TCP 和目标 TCP 之间的虚线表示控制器比较的跟踪误差，不是运动学树里的另一个变换。
 
-### 并联相机机构
+### 相机云台
 
-相机安装座通过并联机构与机械臂前两个关节机械耦合，因此不能表示成简单固定相机变换，也不能当成六轴 DH 链的普通串联延伸。`camera_reduced_frame` 是由关节 1、2 计算的虚拟简化系：位置跟随机构端点，姿态补偿并联机构。再与各相机安装座的固定变换、相机自身 yaw/pitch 关节和光学系约定组合。
+相机装在一个独立的两自由度云台（yaw + pitch）上，云台底座固定在底盘后方，**不跟 joint1 转动**，因此相机不能挂到机械臂串联链上。MJCF 中 `parallel_camera_mount` 是 `chassis` 的子体：底座在臂座后方 250 mm、侧偏 200 mm、离地 650 mm（`pos="0.25 0.20 0.35"`，世界系 `(0.40, 0.20, 0.65)`），整体绕 z 转 180°，使 yaw=0 时光轴指向车头；`second_camera_*_yaw/pitch` 两个伺服关节由 `/mcu/gimbal/control` 驱动。`chassis -> second_camera_*_mount` 是启动时从 MuJoCo 模型量取的固定变换，`mount -> link` 随云台关节动态变化。
 
-仿真中简化运动学来自 `ArmModel`，其余安装/连杆偏置在启动时从 MuJoCo 模型直接量取。实机上制造公差、机构几何、相机安装和编码器零位使这些变换因机而异，因此需要专门手眼标定，用机械臂关节状态拟合相机关系，而不是把相机当作某个串联连杆上的固定刚体。
+早期版本用 mocap 平板 + 每帧跟随机械臂并联机构的 `CameraMountPlugin` 模拟并联相机机构，2026-11 改为底盘固定云台后，该插件和虚拟系 `camera_reduced_frame` 已删除。
 
 实机手眼标定脚本和采集数据**不在公开版本中**。仓库只发布仿真 TF 实现和运行时接口。移植到其他机器人时必须自己提供标定后的并联机构相机模型和固定光学外参；不能把仿真偏置直接用于实机。
 

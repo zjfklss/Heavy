@@ -15,7 +15,7 @@ from arm_exchange_interfaces.msg import (
 import mujoco
 from geometry_msgs.msg import Vector3
 from mujoco_engine.plugin_base import BasePlugin, PluginContext, PluginSetupContext
-from std_msgs.msg import Bool, Empty, String
+from std_msgs.msg import Bool, Empty, Float32, String
 
 
 def _wrap_pi(value: float) -> float:
@@ -42,6 +42,10 @@ class OperatorLogicPlugin(BasePlugin):
         self.authority_state_topic = str(kwargs.get("authority_state_topic", "/sim/state/control_authority"))
         self.active_camera_state_topic = str(kwargs.get("active_camera_state_topic", "/sim/state/active_camera"))
         self.gimbal_state_topic = str(kwargs.get("gimbal_state_topic", "/sim/state/gimbal"))
+        self.ctrl_lift_topic = str(kwargs.get("ctrl_lift_topic", "/mcu/gimbal/lift"))
+        self.lift_state_topic = str(kwargs.get("lift_state_topic", "/sim/state/gimbal_lift"))
+        self.lift_min = float(kwargs.get("lift_min", -0.15))
+        self.lift_max = float(kwargs.get("lift_max", 0.30))
         self.chassis_state_topic = str(kwargs.get("chassis_state_topic", "/sim/state/chassis"))
         self.chassis_speed = float(kwargs.get("chassis_speed", 0.4))
         self.chassis_yaw_speed = float(kwargs.get("chassis_yaw_speed", 1.0))
@@ -63,6 +67,7 @@ class OperatorLogicPlugin(BasePlugin):
                     "chassis_x": "chassis_x",
                     "chassis_y": "chassis_y",
                     "chassis_yaw": "chassis_yaw",
+                    "camera_left_lift": "second_camera_left_lift",
                     "camera_left_yaw": "second_camera_left_yaw",
                     "camera_left_pitch": "second_camera_left_pitch",
                     "camera_right_yaw": "second_camera_right_yaw",
@@ -77,6 +82,7 @@ class OperatorLogicPlugin(BasePlugin):
                     "chassis_x": "chassis_x",
                     "chassis_y": "chassis_y",
                     "chassis_yaw": "chassis_yaw",
+                    "camera_left_lift": "cam_left_lift",
                     "camera_left_yaw": "cam_left_yaw",
                     "camera_left_pitch": "cam_left_pitch",
                     "camera_right_yaw": "cam_right_yaw",
@@ -90,6 +96,7 @@ class OperatorLogicPlugin(BasePlugin):
         self.ros_subscriptions[self.ctrl_gimbal_topic] = (
             "arm_exchange_interfaces.msg.ArmCtrlGimbalControlMsg"
         )
+        self.ros_subscriptions[self.ctrl_lift_topic] = "std_msgs.msg.Float32"
         self.ros_subscriptions[self.host_output_topic] = (
             "arm_exchange_interfaces.msg.ArmHost2MCUMsg"
         )
@@ -104,6 +111,7 @@ class OperatorLogicPlugin(BasePlugin):
         self.chassis_x = 0.0
         self.chassis_y = 0.0
         self.chassis_yaw = 0.0
+        self.lift = 0.0
         self.q_manual_deg = 0.0
         self.gimbal_by_camera = {
             "left": {"yaw": 0.0, "pitch": 0.0},
@@ -119,6 +127,7 @@ class OperatorLogicPlugin(BasePlugin):
         self.authority_pub = node.create_publisher(String, self.authority_state_topic, 10)
         self.active_camera_pub = node.create_publisher(String, self.active_camera_state_topic, 10)
         self.gimbal_pub = node.create_publisher(Vector3, self.gimbal_state_topic, 10)
+        self.lift_pub = node.create_publisher(Float32, self.lift_state_topic, 10)
         self.chassis_pub = node.create_publisher(Vector3, self.chassis_state_topic, 10)
         self.host_enabled_pub = node.create_publisher(Bool, self.host_enabled_topic, 10)
         self.ctrl_start_pub = node.create_publisher(ArmCtrlStartMsg, self.ctrl_start_topic, 10)
@@ -154,6 +163,8 @@ class OperatorLogicPlugin(BasePlugin):
             self._handle_input_state(context, msg)
         elif topic == self.ctrl_gimbal_topic:
             self._handle_gimbal_control(msg)
+        elif topic == self.ctrl_lift_topic:
+            self._handle_lift(msg)
         elif topic == self.host_output_topic:
             self._handle_host_output(context, msg)
         else:
@@ -183,6 +194,7 @@ class OperatorLogicPlugin(BasePlugin):
         self.chassis_x = float(data.qpos[self.qpos_addr["chassis_x"]])
         self.chassis_y = float(data.qpos[self.qpos_addr["chassis_y"]])
         self.chassis_yaw = float(data.qpos[self.qpos_addr["chassis_yaw"]])
+        self.lift = float(data.qpos[self.qpos_addr["camera_left_lift"]])
         for camera in self.CAMERAS:
             self.gimbal_by_camera[camera]["yaw"] = float(
                 data.qpos[self.qpos_addr[f"camera_{camera}_yaw"]]
@@ -407,11 +419,15 @@ class OperatorLogicPlugin(BasePlugin):
             max(self.pitch_min, float(msg.pitch)),
         )
 
+    def _handle_lift(self, msg: Float32) -> None:
+        self.lift = min(self.lift_max, max(self.lift_min, float(msg.data)))
+
     def _apply_state(self, context: PluginContext) -> None:
         data = context.data
         data.qpos[self.qpos_addr["chassis_x"]] = self.chassis_x
         data.qpos[self.qpos_addr["chassis_y"]] = self.chassis_y
         data.qpos[self.qpos_addr["chassis_yaw"]] = self.chassis_yaw
+        data.qpos[self.qpos_addr["camera_left_lift"]] = self.lift
         for camera in self.CAMERAS:
             state = self.gimbal_by_camera[camera]
             data.qpos[self.qpos_addr[f"camera_{camera}_yaw"]] = state["yaw"]
@@ -419,6 +435,7 @@ class OperatorLogicPlugin(BasePlugin):
         data.ctrl[self.ctrl_addr["chassis_x"]] = self.chassis_x
         data.ctrl[self.ctrl_addr["chassis_y"]] = self.chassis_y
         data.ctrl[self.ctrl_addr["chassis_yaw"]] = self.chassis_yaw
+        data.ctrl[self.ctrl_addr["camera_left_lift"]] = self.lift
         for camera in self.CAMERAS:
             state = self.gimbal_by_camera[camera]
             data.ctrl[self.ctrl_addr[f"camera_{camera}_yaw"]] = state["yaw"]
@@ -434,6 +451,7 @@ class OperatorLogicPlugin(BasePlugin):
         current = self.gimbal_by_camera[self.active_camera]
         self.gimbal_pub.publish(Vector3(x=current["yaw"], y=current["pitch"], z=0.0))
         self.chassis_pub.publish(Vector3(x=self.chassis_x, y=self.chassis_y, z=self.chassis_yaw))
+        self.lift_pub.publish(Float32(data=float(self.lift)))
 
     def _log_status_if_changed(self, context: PluginContext) -> None:
         status = (self.control_authority, self.operator_mode, self.active_camera)

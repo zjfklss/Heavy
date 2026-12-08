@@ -1,0 +1,20 @@
+# 运行环境（不传，按 RUNBOOK 自行重建）
+pylib/
+pylib_extra/
+piplib/
+wheels/
+bin/
+uv.tar.gz
+pip.whl
+
+# 产物与现场数据（不传）
+_cap/
+logs/
+log_archive/
+core_poses/
+latch_shots/
+model_fovy/
+rm2027/
+__pycache__/
+*.log
+*.pyc

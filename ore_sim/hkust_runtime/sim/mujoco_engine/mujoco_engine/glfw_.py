@@ -71,6 +71,12 @@ class GLFW:
         if enable_visualization:
             self.debug_cam = mujoco.MjvCamera()
             mujoco.mjv_defaultCamera(self.debug_cam)
+            # Frame the whole exchange station plus the arm: default is a close floor
+            # shot that cuts off the column, which is the part we are debugging.
+            self.debug_cam.lookat[:] = (0.02, 0.10, 0.46)
+            self.debug_cam.distance = 2.2
+            self.debug_cam.azimuth = 135.0
+            self.debug_cam.elevation = -48.0
             self._setup_callbacks()
 
     def _setup_callbacks(self):

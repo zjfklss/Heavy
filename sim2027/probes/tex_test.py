@@ -1,0 +1,17 @@
+import mujoco, numpy as np, cv2
+spec = mujoco.MjSpec()
+spec.add_texture(name="t", type=mujoco.mjtTexture.mjTEXTURE_2D, file="/workspace/RM/sim2027/mark2027_512.png")
+spec.add_material(name="m", textures=["t"], texrepeat=[12.5,12.5])
+spec.worldbody.add_light(pos=[0.5,0,2.0], dir=[0,0,-1], type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL)
+spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.002,0.04,0.04], pos=[0,0,0.5], material="m")
+m = spec.compile()
+d = mujoco.MjData(m)
+mujoco.mj_forward(m, d)
+r = mujoco.Renderer(m, 300, 300)
+cam = mujoco.MjvCamera()
+cam.lookat = [0,0,0.5]; cam.distance = 0.25; cam.azimuth = 0; cam.elevation = -5
+r.update_scene(d, camera=cam)
+img = r.render()
+cv2.imwrite("/workspace/RM/sim2027/tex_test.png", cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
+print("ngeom", m.ngeom, "cam_xpos", d.cam_xpos if hasattr(d,"cam_xpos") else None)
+print("mean", img.mean(), "min", img.min(), "max", img.max())

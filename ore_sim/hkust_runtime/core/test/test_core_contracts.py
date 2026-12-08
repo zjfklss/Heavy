@@ -11,6 +11,10 @@ from arm_exchange_core.perception import (
     PnPEstimator,
     YoloHRNetBackend,
 )
+from arm_exchange_core.perception.detector import (
+    DetectedInstance,
+    KeypointDetectionResult,
+)
 from arm_exchange_core.planning.collision import CollisionChecker, CollisionModel
 from arm_exchange_core.planning.type3 import (
     AssemblyPath,
@@ -85,6 +89,64 @@ def test_detector_config_matches_constructor() -> None:
     )
 
     assert config_keys <= parameters
+
+
+class _StubPipeline:
+    def __init__(self, result: KeypointDetectionResult) -> None:
+        self.result = result
+
+    def predict_numpy(self, image: np.ndarray, *, image_id: str | None = None):
+        return self.result
+
+
+def _detect_with_scores(scores: list[float]):
+    points = CONFIG["perception"]["keypoint_schemas"]["exchange_12pt"]["points"]
+    names = list(points)
+    backend = object.__new__(YoloHRNetBackend)  # 跳过 OpenVINO 权重加载，只测门限
+    backend.keypoint_names = tuple(names)
+    backend.min_keypoint_score = 0.0
+    backend.drop_low_confidence_keypoints = True
+    backend.visibility_score_threshold = 0.60
+    instance = DetectedInstance(
+        bbox_xyxy=np.asarray([0.0, 0.0, 8.0, 8.0], dtype=np.float32),
+        yolo_score=0.9,
+        keypoints_xy=np.tile(np.asarray([[4.0, 4.0]], dtype=np.float32), (len(names), 1)),
+        keypoint_scores=np.asarray(scores, dtype=np.float32),
+        bbox_class_id=1,
+        bbox_source="stub",
+    )
+    backend._pipeline = _StubPipeline(
+        KeypointDetectionResult(
+            image="stub",
+            image_shape_hw=(8, 8),
+            instances=[instance],
+            keypoint_names=names,
+        )
+    )
+    return backend.detect(np.zeros((8, 8, 3), dtype=np.uint8))
+
+
+def test_detector_gate_requires_all_twelve_keypoints() -> None:
+    names = list(CONFIG["perception"]["keypoint_schemas"]["exchange_12pt"]["points"])
+    assert len(names) == 12 and "ring" in names
+
+    observation = _detect_with_scores([0.9] * 12)
+    assert tuple(observation.keypoint_names) == tuple(names)
+
+    scores = [0.9] * 12
+    scores[names.index("ring")] = 0.59
+    try:
+        _detect_with_scores(scores)
+    except RuntimeError as exc:
+        assert "ring" in str(exc)
+    else:
+        raise AssertionError("缺 ring 必须整帧作废")
+
+
+def test_detector_gate_has_no_keypoint_count_knob() -> None:
+    detector = CONFIG["perception"]["pipeline"]["keypoint_detector"]
+    assert "min_visible_keypoints" not in detector
+    assert detector["drop_low_confidence_keypoints"] is True
 
 
 def test_type3_pose_respects_arm_base_transform() -> None:

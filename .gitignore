@@ -10,3 +10,19 @@ MvSdkLog/
 datasets/
 /third_party/foxglove/
 /$(ALLUSERSPROFILE)/
+
+# --- 本机仿真工作区（2026-11 加入） ---
+build_all/
+build_ascii/
+build_sys/
+build_tr/
+build_np/
+build_link/
+install_all/
+install_ascii/
+install_sys/
+install_tr/
+install_np/
+install_link/
+log/
+*/.local_fork

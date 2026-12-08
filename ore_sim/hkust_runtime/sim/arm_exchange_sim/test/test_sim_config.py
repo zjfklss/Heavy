@@ -1,13 +1,13 @@
 from pathlib import Path
 
+import mujoco
 import numpy as np
 import yaml
 from mujoco_engine.factory import make_object_from_config
 
-from arm_exchange_sim.camera_mount import ParallelMountKinematics
-
 
 CONFIG_DIR = Path(__file__).parents[1] / "config"
+SCENE = Path(__file__).parents[1] / "model" / "arm_exchange_scene.xml"
 
 
 def _load_config(filename: str):
@@ -44,7 +44,6 @@ def test_simulation_plugins_can_be_constructed() -> None:
     plugins = _load_plugins("simulation_config.yaml")
     names = {type(plugin).__name__ for plugin in plugins}
     assert names == {
-        "CameraMountPlugin",
         "ArmExchangeTfPlugin",
         "ArmPlugin",
         "OperatorLogicPlugin",
@@ -59,22 +58,36 @@ def test_simulation_plugins_can_be_constructed() -> None:
     assert arm.ros_events == {"joint_states": 100}
 
 
-def test_parallel_mount_uses_arm_model_link_transforms() -> None:
-    mount = ParallelMountKinematics.from_config()
-    joints = np.asarray(
-        [
-            [0.0, 0.4, 0.0, 0.0, 0.0, 0.0],
-            [0.3, 1.2, 0.0, 0.0, 0.0, 0.0],
-        ],
-        dtype=float,
-    )
-    links = mount.arm.forward_kinematics(joints).link_transforms
-    linkage = mount.t_arm_linkage(joints)
+def _body_chain(model, name: str) -> list[str]:
+    body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, name)
+    chain = []
+    while body > 0:
+        chain.append(str(mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, body)))
+        body = int(model.body_parentid[body])
+    return chain
 
-    expected_origins = links[:, 2, :3, 3] + np.einsum(
-        "bij,j->bi",
-        links[:, 2, :3, :3],
-        np.asarray([mount.arm.a[2], 0.0, 0.0]),
-    )
-    np.testing.assert_allclose(linkage[:, :3, :3], links[:, 1, :3, :3])
-    np.testing.assert_allclose(linkage[:, :3, 3], expected_origins)
+
+def test_camera_gimbal_is_chassis_mounted() -> None:
+    model = mujoco.MjModel.from_xml_path(str(SCENE))
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+
+    for mount in ("second_camera_left_mount", "second_camera_right_mount"):
+        chain = _body_chain(model, mount)
+        assert "chassis" in chain
+        assert "link1" not in chain
+
+    camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "second_camera")
+    joint1_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "joint1")
+    q1_adr = int(model.jnt_qposadr[joint1_id])
+
+    pos0 = data.cam_xpos[camera_id].copy()
+    rot0 = data.cam_xmat[camera_id].reshape(3, 3).copy()
+    data.qpos[q1_adr] = 1.0
+    mujoco.mj_forward(model, data)
+    np.testing.assert_allclose(data.cam_xpos[camera_id], pos0, atol=1e-12)
+    np.testing.assert_allclose(data.cam_xmat[camera_id].reshape(3, 3), rot0, atol=1e-12)
+
+    # 底盘后方 250mm、离地 350mm；光轴指向车头（-x）
+    np.testing.assert_allclose(pos0, [0.4, 0.2, 0.65], atol=1e-6)
+    np.testing.assert_allclose(-rot0[:, 2], [-1.0, 0.0, 0.0], atol=1e-6)

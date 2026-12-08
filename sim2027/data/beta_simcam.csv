@@ -1,0 +1,55 @@
+beta,lift,pitch,dist,n_kp,rot_err_deg,t_err_mm,yolo_score,status
+90.3,-0.15,-60,0.41,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+90.3,-0.15,-45,0.41,0,nan,nan,0.411,YOLO-HRNet backend visible keypoints below thresho
+90.3,-0.15,-30,0.41,1,nan,nan,0.376,YOLO-HRNet backend visible keypoints below thresho
+90.3,-0.15,-15,0.41,4,nan,nan,0.464,YOLO-HRNet backend visible keypoints below thresho
+90.3,-0.15,0,0.41,5,2.7798523693643604,4.037407829387533,0.769,ok
+90.3,-0.15,15,0.41,6,4.036648934178055,4.074247027499009,0.433,ok
+90.3,-0.15,30,0.41,1,nan,nan,0.378,YOLO-HRNet backend visible keypoints below thresho
+90.3,-0.15,45,0.41,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+90.3,-0.15,60,0.41,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+76.6,-0.05,-60,0.422,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+76.6,-0.05,-45,0.422,0,nan,nan,0.893,YOLO-HRNet backend visible keypoints below thresho
+76.6,-0.05,-30,0.422,12,0.36309374009609874,4.0074639860926915,0.978,ok
+76.6,-0.05,-15,0.422,11,0.8516841537305211,3.925014693920716,0.98,ok
+76.6,-0.05,0,0.422,11,0.8871948085199287,11.092666863646647,0.985,ok
+76.6,-0.05,15,0.422,12,0.8772738363884819,4.320378090279644,0.925,ok
+76.6,-0.05,30,0.422,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+76.6,-0.05,45,0.422,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+76.6,-0.05,60,0.422,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+64.2,0.05,-60,0.455,0,nan,nan,0.68,YOLO-HRNet backend visible keypoints below thresho
+64.2,0.05,-45,0.455,11,0.5620738295456938,3.3335406317956737,0.979,ok
+64.2,0.05,-30,0.455,12,0.42075971301930604,2.273158962230206,0.954,ok
+64.2,0.05,-15,0.455,12,0.3889796757919276,4.628159010551027,0.977,ok
+64.2,0.05,0,0.455,12,0.9591858462678542,4.069413053900465,0.971,ok
+64.2,0.05,15,0.455,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+64.2,0.05,30,0.455,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+64.2,0.05,45,0.455,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+64.2,0.05,60,0.455,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+54.0,0.15,-60,0.507,7,1.5440855605021253,2.723610290281492,0.982,ok
+54.0,0.15,-45,0.507,12,0.42402661468011826,1.3115813894276833,0.973,ok
+54.0,0.15,-30,0.507,12,0.6717823721279718,5.296432018908736,0.984,ok
+54.0,0.15,-15,0.507,12,0.4406008200312402,5.248424049141036,0.686,ok
+54.0,0.15,0,0.507,6,1.2674615462817966,24.296381718031913,0.927,ok
+54.0,0.15,15,0.507,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+54.0,0.15,30,0.507,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+54.0,0.15,45,0.507,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+54.0,0.15,60,0.507,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+45.9,0.25,-60,0.571,12,0.0897621362699236,6.200829285932951,0.985,ok
+45.9,0.25,-45,0.571,12,0.1652444286520317,2.3947355633254457,0.986,ok
+45.9,0.25,-30,0.571,12,0.061836434026675366,4.043744799168568,0.984,ok
+45.9,0.25,-15,0.571,12,0.6434770639556354,4.637624220504681,0.966,ok
+45.9,0.25,0,0.571,0,nan,nan,0.579,YOLO-HRNet backend visible keypoints below thresho
+45.9,0.25,15,0.571,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+45.9,0.25,30,0.571,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+45.9,0.25,45,0.571,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+45.9,0.25,60,0.571,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+42.5,0.3,-60,0.607,12,0.3919641065441531,5.875170127180493,0.983,ok
+42.5,0.3,-45,0.607,12,0.4314067219069639,4.299584733599817,0.984,ok
+42.5,0.3,-30,0.607,12,0.23432620193206843,3.1647391932390927,0.974,ok
+42.5,0.3,-15,0.607,8,0.5762739364804076,25.31407146186133,0.96,ok
+42.5,0.3,0,0.607,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+42.5,0.3,15,0.607,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+42.5,0.3,30,0.607,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+42.5,0.3,45,0.607,0,nan,nan,nan,YOLO-HRNet backend found no target instance
+42.5,0.3,60,0.607,0,nan,nan,nan,YOLO-HRNet backend found no target instance

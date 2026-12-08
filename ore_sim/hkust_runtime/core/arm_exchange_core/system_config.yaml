@@ -99,9 +99,9 @@ perception:
     keypoint_detector:
       schema: exchange_12pt
       yolo_model: weights/yolo_v10.12_openvino_model
-      yolo_device: GPU
+      yolo_device: CPU
       hrnet_model: weights/litehrnet30_v11.0_openvino_model
-      hrnet_device: GPU
+      hrnet_device: CPU
       hrnet_input_size: [256, 256]
       hrnet_mean: [123.675, 116.28, 103.53]
       hrnet_std: [58.395, 57.12, 57.375]
@@ -112,7 +112,7 @@ perception:
       min_keypoint_score: 0.0
       drop_low_confidence_keypoints: true
       visibility_score_threshold: 0.60
-      min_visible_keypoints: 5
+      # 唯一判据：12 点必须全部过上面的门限（含 ring），不再按点数放行；改小会引入 24–25 mm 平移误差。
       fallback_score_threshold: 0.01
       fallback_min_keypoints: 4
       fallback_crop_margin: 0.5
@@ -149,6 +149,12 @@ planning:
       duration_s: 2.0
       sample_dt: 0.001
       bit_timeout_s: 1.0
+      # After the collision-free joint path stops at the pre-insert pose, push the TCP
+      # straight into the column along the station +x axis: this is the insertion the
+      # operator does by hand in the real flow.
+      insert_distance_m: 0.15
+      insert_step_m: 0.01
+      insert_duration_s: 3.0
     feedforward_wrench:
       enabled: false
       force_magnitude_n: 3.0
@@ -195,7 +201,10 @@ planning:
         joint_reference_sigma_deg: 30.0
         max_nfev: 40
       joint_path:
-        roll_sample_step_deg: 5.0
+        # Roll about the insertion axis is fixed by the assembly bore, not a planning DOF:
+        # a single-sample grid (>= 360) keeps one roll for approach + assembly so the P hinge
+        # rotation is a pure hinge turn instead of hinge turn + roll drift. 5.0 = free (72 rolls).
+        roll_sample_step_deg: 360.0
         bandwidth: 6
         collision_soft_margin: 0.05
         collision_soft_weight: 3.0

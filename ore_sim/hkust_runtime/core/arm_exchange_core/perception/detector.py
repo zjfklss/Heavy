@@ -601,7 +601,6 @@ class YoloHRNetBackend:
         min_keypoint_score: float = 0.0,
         drop_low_confidence_keypoints: bool = False,
         visibility_score_threshold: float | None = None,
-        min_visible_keypoints: int = 4,
         fallback_score_threshold: float = 0.20,
         fallback_min_keypoints: int = 4,
         fallback_crop_margin: float = 0.5,
@@ -614,7 +613,6 @@ class YoloHRNetBackend:
             if visibility_score_threshold is not None
             else self.min_keypoint_score
         )
-        self.min_visible_keypoints = int(min_visible_keypoints)
         self._pipeline = _YoloHRNetPipeline(
             yolo_model=yolo_model,
             hrnet_model=hrnet_model,
@@ -659,10 +657,13 @@ class YoloHRNetBackend:
             keypoints = keypoints[visible_mask]
             scores = scores[visible_mask]
             names = tuple(name for name, visible in zip(names, visible_mask, strict=True) if visible)
-            if len(names) < self.min_visible_keypoints:
+            # 缺 ring（非共面点）时平移可差 24–25 mm：12 点必须全过门限，不按点数放行。
+            missing = [name for name in self.keypoint_names if name not in names]
+            if missing:
                 raise RuntimeError(
-                    "YOLO-HRNet backend visible keypoints below threshold: "
-                    f"visible={len(names)}, required={self.min_visible_keypoints}"
+                    "YOLO-HRNet backend keypoints below visibility threshold: "
+                    f"missing={missing}, required={len(self.keypoint_names)}, "
+                    f"visibility_score_threshold={self.visibility_score_threshold:.2f}"
                 )
         elif np.any(scores < self.min_keypoint_score):
             raise RuntimeError(

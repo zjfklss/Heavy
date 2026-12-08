@@ -36,13 +36,6 @@ visualization:
   vsync: false
 
 plugins:
-  - _class_name: arm_exchange_sim.camera_mount.CameraMountPlugin
-    mount_body: parallel_camera_mount
-    joint1: joint1
-    joint2: joint2
-    reduced_to_mount_xyz: [0.0, 0.0, 0.18]
-    reduced_to_mount_rpy_deg: [0.0, 0.0, 0.0]
-
   - _class_name: arm_exchange_sim.tf.ArmExchangeTfPlugin
     ros_events:
       tf: 1000
@@ -51,10 +44,6 @@ plugins:
     chassis_frame: chassis
     arm_base_frame: arm_base
     station_frame: exchange_station
-    camera_mount:
-      reduced_frame: camera_reduced_frame
-      joint1: joint1
-      joint2: joint2
     cameras:
       - mujoco_camera: second_camera
         mount_body: second_camera_left_mount
@@ -102,6 +91,11 @@ plugins:
 
   - _class_name: arm_exchange_sim.station.StationPlugin
     topic: /debug/scene/exchange_station/set_state
+    # The inserted module drives the column: the three assembly hinges are fitted to
+    # the module's measured motion, and the fit error is published for fidelity.
+    assembly_coupling: true
+    task_state_topic: /host/task_state
+    assembly_topic: /sim/exchange_station/assembly
     initial_state:
       x: -0.05
       y: 0.20
