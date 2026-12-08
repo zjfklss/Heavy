@@ -1,0 +1,27 @@
+cmake_minimum_required(VERSION 3.16.3)
+project(heavy_ore LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+option(BUILD_CALIBRATION "Build offline calibration tools" ON)
+if(NOT BUILD_CALIBRATION)
+  message(FATAL_ERROR "Enable BUILD_CALIBRATION")
+endif()
+
+find_package(OpenCV REQUIRED)
+find_package(Eigen3 REQUIRED)
+find_package(fmt REQUIRED)
+find_package(spdlog REQUIRED)
+find_package(yaml-cpp REQUIRED)
+find_package(nlohmann_json REQUIRED)
+find_package(Threads REQUIRED)
+
+add_subdirectory(tools)
+add_subdirectory(io)
+if(BUILD_CALIBRATION)
+  add_subdirectory(calibration)
+endif()

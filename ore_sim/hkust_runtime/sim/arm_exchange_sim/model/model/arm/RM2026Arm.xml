@@ -19,6 +19,29 @@
 
   <worldbody>
     <light directional="true" diffuse=".8 .8 .8" specular=".2 .2 .2" pos="0 0 0" dir="0 0 -1"/>
+  <body name="parallel_camera_mount" mocap="true">
+    <geom name="parallel_camera_mount_geom" type="box" size="0.03 0.16 0.02"
+          rgba="1 0.6 0 0.35" contype="0" conaffinity="0" mass="0"/>
+    <body name="second_camera_left_mount" pos="0 0.13 0">
+      <body name="second_camera_left_link">
+        <joint name="second_camera_left_yaw" type="hinge" axis="0 0 -1" limited="false"/>
+        <joint name="second_camera_left_pitch" type="hinge" axis="0 -1 0" limited="false"/>
+        <geom name="camera_left_geom" type="box" size="0.02 0.02 0.02"
+              rgba="1 0 0 1" contype="0" conaffinity="0" mass="0.001"/>
+        <!-- Match square debug camera output: 640x640 with horizontal FOV 60deg -> vertical FOV 60deg. -->
+        <camera name="second_camera" pos="0 0 0" quat="0.5 0.5 -0.5 -0.5" fovy="60"/>
+      </body>
+    </body>
+    <body name="second_camera_right_mount" pos="0 -0.13 0">
+      <body name="second_camera_right_link">
+        <joint name="second_camera_right_yaw" type="hinge" axis="0 0 -1" limited="false"/>
+        <joint name="second_camera_right_pitch" type="hinge" axis="0 -1 0" limited="false"/>
+        <geom name="camera_right_geom" type="box" size="0.02 0.02 0.02"
+              rgba="0 0 1 1" contype="0" conaffinity="0" mass="0.001"/>
+        <camera name="second_camera2" pos="0 0 0" quat="0.5 0.5 -0.5 -0.5" fovy="60"/>
+      </body>
+    </body>
+  </body>
   <body name="chassis" pos="0.15 0.0 0.3">
     <geom name="chassis_geom" type="mesh" mesh="chassisbody" pos="0.146 0 -0.16" rgba="0.5 0.5 0.5 1" mass="10"/>
     <!-- 轮子: 直径134mm, 宽42mm, 两侧轮心距435mm, 前后轴距428mm -->
@@ -35,38 +58,6 @@
     <joint name="chassis_x" type="slide" axis="1 0 0" range="-3 3" limited="false"/>
     <joint name="chassis_y" type="slide" axis="0 1 0" range="-3 3" limited="false"/>
     <joint name="chassis_yaw" type="hinge" axis="0 0 1" limited="false"/>
-
-    <!-- 相机云台：底盘后方的独立 2 自由度云台（yaw + pitch），不随 joint1 转动。
-         抓取侧（交换站）在底盘 -x，故车尾为 +x：底座在臂座后方 250mm、离地 350mm。
-         云台整体绕 z 转 180°，使相机 yaw=0 时光轴指向车头（-x）。 -->
-    <body name="parallel_camera_mount" pos="0.25 0.20 0.35" euler="0 0 3.141592653589793">
-      <geom name="parallel_camera_mount_geom" type="box" size="0.03 0.16 0.02"
-            rgba="1 0.6 0 0.35" contype="0" conaffinity="0" mass="0"/>
-      <body name="second_camera_left_mount">
-        <body name="second_camera_left_link">
-          <!-- Vertical lift: base mount is 0.65m world z; the real gimbal can travel
-               up to 1.00m (mechanical team, 2026-12; "fixed 650mm" was a stale
-               comment).  Range puts the camera at 0.50..1.00m world z. -->
-          <joint name="second_camera_left_lift" type="slide" axis="0 0 1"
-                 range="-0.15 0.35" limited="true"/>
-          <joint name="second_camera_left_yaw" type="hinge" axis="0 0 -1" limited="false"/>
-          <joint name="second_camera_left_pitch" type="hinge" axis="0 -1 0" limited="false"/>
-          <geom name="camera_left_geom" type="box" size="0.02 0.02 0.02"
-                rgba="1 0 0 1" contype="0" conaffinity="0" mass="0.001"/>
-          <!-- Match square debug camera output: 640x640 with horizontal FOV 60deg -> vertical FOV 60deg. -->
-          <camera name="second_camera" pos="0 0 0" quat="0.5 0.5 -0.5 -0.5" fovy="60"/>
-        </body>
-      </body>
-      <body name="second_camera_right_mount" pos="0 -0.13 0">
-        <body name="second_camera_right_link">
-          <joint name="second_camera_right_yaw" type="hinge" axis="0 0 -1" limited="false"/>
-          <joint name="second_camera_right_pitch" type="hinge" axis="0 -1 0" limited="false"/>
-          <geom name="camera_right_geom" type="box" size="0.02 0.02 0.02"
-                rgba="0 0 1 1" contype="0" conaffinity="0" mass="0.001"/>
-          <camera name="second_camera2" pos="0 0 0" quat="0.5 0.5 -0.5 -0.5" fovy="60"/>
-        </body>
-      </body>
-    </body>
 
     <body name="link1" pos="0 0 0" euler="0 0 3.14159">
       <joint name="joint1" type="hinge" axis="0 0 1" range="-3.141592653589793 3.141592653589793" limited="true"/>
@@ -143,7 +134,6 @@
   <position name="chassis_yaw" joint="chassis_yaw" kp="1000" kv="200" gear="1" ctrllimited="false"/>
 <position name="cam_left_yaw" joint="second_camera_left_yaw" kp="10" kv="2" gear="1"/>
 <position name="cam_left_pitch" joint="second_camera_left_pitch" kp="10" kv="2" gear="1"/>
-<position name="cam_left_lift" joint="second_camera_left_lift" kp="300" kv="30" gear="1" ctrllimited="true" ctrlrange="-0.15 0.35"/>
 <position name="cam_right_yaw" joint="second_camera_right_yaw" kp="10" kv="2" gear="1"/>
 <position name="cam_right_pitch" joint="second_camera_right_pitch" kp="10" kv="2" gear="1"/>
 

@@ -112,7 +112,7 @@ perception:
       min_keypoint_score: 0.0
       drop_low_confidence_keypoints: true
       visibility_score_threshold: 0.60
-      # 唯一判据：12 点必须全部过上面的门限（含 ring），不再按点数放行；改小会引入 24–25 mm 平移误差。
+      min_visible_keypoints: 5
       fallback_score_threshold: 0.01
       fallback_min_keypoints: 4
       fallback_crop_margin: 0.5
@@ -195,10 +195,7 @@ planning:
         joint_reference_sigma_deg: 30.0
         max_nfev: 40
       joint_path:
-        # Roll about the insertion axis is fixed by the assembly bore, not a planning DOF:
-        # a single-sample grid (>= 360) keeps one roll for approach + assembly so the P hinge
-        # rotation is a pure hinge turn instead of hinge turn + roll drift. 5.0 = free (72 rolls).
-        roll_sample_step_deg: 360.0
+        roll_sample_step_deg: 5.0
         bandwidth: 6
         collision_soft_margin: 0.05
         collision_soft_weight: 3.0

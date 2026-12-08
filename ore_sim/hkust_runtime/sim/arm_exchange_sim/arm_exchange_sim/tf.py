@@ -7,15 +7,10 @@ from geometry_msgs.msg import TransformStamped
 from mujoco_engine.plugin_base import BasePlugin, PluginContext, PluginSetupContext
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
+from .camera_mount import ParallelMountKinematics, invert_transform
+
 
 MJ_CAMERA_TO_OPENCV = np.diag([1.0, -1.0, -1.0])
-
-
-def invert_transform(matrix: np.ndarray) -> np.ndarray:
-    out = np.eye(4, dtype=float)
-    out[:3, :3] = matrix[:3, :3].T
-    out[:3, 3] = -(out[:3, :3] @ matrix[:3, 3])
-    return out
 
 
 def _matrix_from_pos_rot(position, rotation) -> np.ndarray:
@@ -66,13 +61,6 @@ def _camera_optical_matrix() -> np.ndarray:
 
 
 class ArmExchangeTfPlugin(BasePlugin):
-    """Publish the chassis, arm, station and independent camera gimbal frames.
-
-    The camera gimbal is bolted to the chassis (it does not follow joint1), so its
-    mount frames are static in the chassis frame and only the gimbal yaw/pitch
-    joints move at runtime.
-    """
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.world_frame = str(kwargs.get("world_frame", "mujoco_world"))
@@ -82,6 +70,11 @@ class ArmExchangeTfPlugin(BasePlugin):
         self.station_frame = str(kwargs.get("station_frame", "exchange_station"))
         self.publish_station_frame = bool(kwargs.get("publish_station_frame", True))
         self.cameras = tuple(dict(item) for item in kwargs.get("cameras", ()))
+        self.camera_mount_cfg = dict(kwargs.get("camera_mount", {}))
+        self.camera_reduced_frame = str(self.camera_mount_cfg.get("reduced_frame", "camera_reduced_frame"))
+        self.camera_mount_joint1 = str(self.camera_mount_cfg.get("joint1", "joint1"))
+        self.camera_mount_joint2 = str(self.camera_mount_cfg.get("joint2", "joint2"))
+        self.camera_mount_kinematics = ParallelMountKinematics.from_config()
 
     def setup(self, context: PluginSetupContext):
         self.tf_broadcaster = TransformBroadcaster(context.node)
@@ -93,6 +86,8 @@ class ArmExchangeTfPlugin(BasePlugin):
         self.station_id = -1
         if self.publish_station_frame:
             self.station_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "E")
+        self.camera_mount_joint1_qpos = self._joint_qpos_addr(model, self.camera_mount_joint1)
+        self.camera_mount_joint2_qpos = self._joint_qpos_addr(model, self.camera_mount_joint2)
         self.camera_mount_body_ids = {}
         self.camera_link_body_ids = {}
         for cfg in self.cameras:
@@ -134,15 +129,31 @@ class ArmExchangeTfPlugin(BasePlugin):
         if missing:
             raise ValueError("ArmExchangeTfPlugin missing MuJoCo objects: " + ", ".join(missing))
 
-        mujoco.mj_forward(context.model, context.data)
         self._publish_static(context, context.node.get_clock().now().to_msg())
 
+    @staticmethod
+    def _joint_qpos_addr(model, name: str) -> int:
+        joint_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, name)
+        if joint_id < 0:
+            raise ValueError(f"ArmExchangeTfPlugin missing joint: {name}")
+        return int(model.jnt_qposadr[joint_id])
+
     def _publish_static(self, context: PluginContext, stamp) -> None:
-        static_msgs = [
-            _transform_msg(self.base_frame, self.chassis_frame, _identity_matrix(), stamp),
-            _transform_msg(self.chassis_frame, self.arm_base_frame, _rot_z_pi_matrix(), stamp),
-        ]
-        t_chassis_world = invert_transform(_body_matrix(context.data, self.chassis_id))
+        static_msgs = []
+        static_msgs.extend(
+            [
+                _transform_msg(self.base_frame, self.chassis_frame, _identity_matrix(), stamp),
+                _transform_msg(self.chassis_frame, self.arm_base_frame, _rot_z_pi_matrix(), stamp),
+            ]
+        )
+        q1 = float(context.data.qpos[self.camera_mount_joint1_qpos])
+        q2 = float(context.data.qpos[self.camera_mount_joint2_qpos])
+        joints = np.asarray([[q1, q2, 0.0, 0.0, 0.0, 0.0]], dtype=float)
+        t_world_arm = _body_matrix(context.data, self.chassis_id) @ _rot_z_pi_matrix()
+        t_world_linkage = (
+            t_world_arm
+            @ self.camera_mount_kinematics.t_arm_linkage(joints)[0]
+        )
         for cfg in self.cameras:
             t_world_camera_mount = _body_matrix(
                 context.data,
@@ -150,9 +161,9 @@ class ArmExchangeTfPlugin(BasePlugin):
             )
             static_msgs.append(
                 _transform_msg(
-                    self.chassis_frame,
+                    self.camera_reduced_frame,
                     str(cfg["mount_frame"]),
-                    t_chassis_world @ t_world_camera_mount,
+                    invert_transform(t_world_linkage) @ t_world_camera_mount,
                     stamp,
                 )
             )
@@ -189,6 +200,19 @@ class ArmExchangeTfPlugin(BasePlugin):
             dynamic_msgs.append(
                 _transform_msg(self.world_frame, self.station_frame, station, stamp)
             )
+
+        q1 = float(data.qpos[self.camera_mount_joint1_qpos])
+        q2 = float(data.qpos[self.camera_mount_joint2_qpos])
+        joints = np.asarray([[q1, q2, 0.0, 0.0, 0.0, 0.0]], dtype=float)
+        t_arm_linkage = self.camera_mount_kinematics.t_arm_linkage(joints)[0]
+        dynamic_msgs.append(
+            _transform_msg(
+                self.arm_base_frame,
+                self.camera_reduced_frame,
+                t_arm_linkage,
+                stamp,
+            )
+        )
 
         for cfg in self.cameras:
             t_world_camera_mount = _body_matrix(data, self.camera_mount_body_ids[str(cfg["mount_frame"])])

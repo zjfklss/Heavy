@@ -1,0 +1,13 @@
+add_library(io STATIC camera.cpp)
+target_link_libraries(io PUBLIC tools)
+
+find_path(HIKROBOT_MVS_INCLUDE MvCameraControl.h HINTS /opt/MVS/include)
+find_library(HIKROBOT_MVS_LIBRARY MvCameraControl HINTS /opt/MVS/lib/64 /opt/MVS/lib/aarch64)
+if(HIKROBOT_MVS_INCLUDE AND HIKROBOT_MVS_LIBRARY)
+  target_sources(io PRIVATE hikrobot/hikrobot.cpp)
+  target_compile_definitions(io PRIVATE IO_WITH_HIKROBOT)
+  target_include_directories(io PRIVATE ${HIKROBOT_MVS_INCLUDE})
+  target_link_libraries(io PUBLIC ${HIKROBOT_MVS_LIBRARY} usb-1.0)
+else()
+  message(STATUS "MVS not found: live camera unavailable")
+endif()

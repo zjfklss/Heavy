@@ -103,14 +103,6 @@ class PlanningNode(Node):
         if len(self.ik_branches) != 1:
             raise ValueError("Type III planning requires exactly one configured IK branch")
         self.insert_offset_m = float(geometry_cfg["insert_slide_mag"])
-        # Axial clearance the approach stops at: 0.0 = drive straight into the bore,
-        # insert_slide_mag = stop short and push in a separate slow segment.
-        self.approach_axial_offset_m = float(
-            approach_cfg.get("axial_offset_m", geometry_cfg["insert_slide_mag"])
-        )
-        self.insert_distance_m = float(approach_cfg.get("insert_distance_m", 0.0))
-        self.insert_step_m = float(approach_cfg.get("insert_step_m", 0.01))
-        self.insert_duration_s = float(approach_cfg.get("insert_duration_s", 2.0))
         self.slide_distance_m = float(geometry_cfg["slide_z_mag"])
         self.type3_planner = Type3Planner(
             self.arm,
@@ -274,19 +266,9 @@ class PlanningNode(Node):
             self.get_logger().warning(f"approach planning failed id={msg.request_id}: {result.message}")
             self.approach_result_pub.publish(result)
             return
-        duration_s = self.approach_duration_s
-        insert_waypoints = self._plan_insert_segment(
-            waypoints[-1],
-            t_arm_base_station,
-            collision_checker,
-            label=f"insert id={msg.request_id}",
-        )
-        if insert_waypoints is not None:
-            waypoints = np.vstack([waypoints, insert_waypoints[1:]])
-            duration_s += self.insert_duration_s
         dense_trajectory = self._sample_trajectory(
             waypoints,
-            duration_s=duration_s,
+            duration_s=self.approach_duration_s,
             sample_dt=self.approach_sample_dt,
             label=f"approach id={msg.request_id}",
             parameterizer=self.approach_time_parameterizer,
@@ -358,45 +340,9 @@ class PlanningNode(Node):
             f"samples={int(trajectory.timestamps.shape[0])}"
         )
 
-    def _plan_insert_segment(self, reference_joints, t_arm_base_station, collision_checker, *, label):
-        """Push the module into the column along the station axis.
-
-        The approach stops one insert-length in front of the seat so the joint path can
-        stay collision free; the last stretch has to be a straight Cartesian push,
-        which is also what makes the insertion visible instead of an arc.
-        """
-        if self.insert_distance_m <= 1e-6:
-            return None
-        tcp_position, tcp_rotation = self._tcp_pose(reference_joints)
-        direction = -np.asarray(t_arm_base_station, dtype=float)[:3, :3][:, 0]
-        try:
-            waypoints = self._plan_cartesian_offset_segment(
-                reference_joints,
-                tcp_position,
-                tcp_rotation,
-                direction,
-                distance_m=self.insert_distance_m,
-                step_m=self.insert_step_m,
-                collision_checker=collision_checker,
-                label=label,
-            )
-        except RuntimeError as exc:
-            self.get_logger().warning(f"{label} skipped: {exc}")
-            return None
-        self.get_logger().info(
-            f"{label} distance_m={self.insert_distance_m:.3f} "
-            f"direction={np.round(direction, 6).tolist()} "
-            f"waypoints={int(waypoints.shape[0])}"
-        )
-        return waypoints
-
     def _select_approach_goal(self, station_pose, initial_joints, collision_checker, ik_branches):
-        # The grasp roll has to come from the same roll set the assembly path uses:
-        # type3 only varies roll inside that set, so a wider approach search would
-        # park the wrist at a roll no assembly pose can keep ("swing + twist" at the
-        # first type3 waypoint). Locked roll (single-sample grid) = grasp it as posed.
-        rolls = np.asarray(self.type3_planner.rolls, dtype=float)
-        approach_state = AssemblyState(axial_offset_m=self.approach_axial_offset_m)
+        rolls = np.arange(360, dtype=float) * (np.pi / 180.0)
+        approach_state = AssemblyState(axial_offset_m=self.insert_offset_m)
         targets = self.type3_planner.task_poses(
             AssemblyPath(approach_state.as_array()[None, :]),
             np.asarray(station_pose, dtype=float),
