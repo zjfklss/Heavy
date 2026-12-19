@@ -275,13 +275,21 @@ class PlanningNode(Node):
             self.approach_result_pub.publish(result)
             return
         duration_s = self.approach_duration_s
-        insert_waypoints = self._plan_insert_segment(
-            waypoints[-1],
-            t_arm_base_station,
-            collision_checker,
-            label=f"insert id={msg.request_id}",
-        )
-        if insert_waypoints is not None:
+        if self.insert_distance_m > 1e-6:
+            try:
+                insert_waypoints = self._plan_insert_segment(
+                    waypoints[-1],
+                    t_arm_base_station,
+                    collision_checker,
+                    label=f"insert id={msg.request_id}",
+                )
+            except RuntimeError as exc:
+                result.success = False
+                result.message = f"degraded: insert failed: {exc}"
+                result.cost = float("inf")
+                self.get_logger().warning(f"approach planning degraded id={msg.request_id}: {result.message}")
+                self.approach_result_pub.publish(result)
+                return
             waypoints = np.vstack([waypoints, insert_waypoints[1:]])
             duration_s += self.insert_duration_s
         dense_trajectory = self._sample_trajectory(
@@ -381,8 +389,7 @@ class PlanningNode(Node):
                 label=label,
             )
         except RuntimeError as exc:
-            self.get_logger().warning(f"{label} skipped: {exc}")
-            return None
+            raise RuntimeError(f"{label} failed: {exc}") from exc
         self.get_logger().info(
             f"{label} distance_m={self.insert_distance_m:.3f} "
             f"direction={np.round(direction, 6).tolist()} "
