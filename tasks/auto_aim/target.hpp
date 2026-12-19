@@ -91,6 +91,7 @@ private:
   int dir_bad_windows_ = 0;
   bool dir_confirmed_ = false;
   void monitor_outpost_direction(const Armor & armor, std::chrono::steady_clock::time_point t);
+  void reset_direction_state();
   std::array<std::optional<double>, 3> layer_heights_{};
   std::function<Eigen::VectorXd(const Eigen::VectorXd &, const Eigen::VectorXd &)> x_add_;
 

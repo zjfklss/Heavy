@@ -74,10 +74,7 @@ void Target::set_target(
   jumped = false;
   last_id = 0;
   layer_heights_ = {};
-  dir_has_last_ = false;
-  dir_acc_ = dir_time_ = 0;
-  dir_bad_windows_ = 0;
-  dir_confirmed_ = false;
+  reset_direction_state();
   temp_lost_count_ = 0;
   t_ = t;
   const Eigen::VectorXd & xyz = armor->xyz_in_world;
@@ -181,6 +178,16 @@ void Target::predict(std::chrono::steady_clock::time_point t)
 
   ekf_.predict(F, Q, f);
 }
+void Target::reset_direction_state()
+{
+  dir_has_last_ = false;
+  dir_last_yaw_ = 0;
+  dir_acc_ = 0;
+  dir_time_ = 0;
+  dir_bad_windows_ = 0;
+  dir_confirmed_ = false;
+}
+
 void Target::clear_target()
 {
   state_ = LOST;
@@ -188,6 +195,9 @@ void Target::clear_target()
   temp_lost_count_ = 0;
   need_set_w_ = 0;
   layer_heights_ = {};
+  jumped = false;
+  last_id = 0;
+  reset_direction_state();
 }
 
 // 状态机转移：armor 为空表示这一帧没有匹配到观测。返回 0 表示本帧无观测(调用者据此跳过更新)。
@@ -208,8 +218,10 @@ int Target::transition(const Armor * armor, std::chrono::steady_clock::time_poin
         detect_count_++;
       } else {
         detect_count_ = 0;
+        temp_lost_count_ = 0;
         state_ = LOST;
         need_set_w_ = 0;
+        reset_direction_state();
       }
 
       if (detect_count_ > min_detect_count_) {
@@ -235,6 +247,7 @@ int Target::transition(const Armor * armor, std::chrono::steady_clock::time_poin
         need_set_w_ = 0;
         detect_count_ = 0;
         temp_lost_count_ = 0;
+        reset_direction_state();
       }
       break;
     case TRACKING:
@@ -295,12 +308,20 @@ void Target::update(const Armor * observation, std::chrono::steady_clock::time_p
   if (state_ != LOST && diverged()) {
     tools::logger()->debug("[Target] Target diverged!");
     state_ = LOST;
+    detect_count_ = 0;
+    temp_lost_count_ = 0;
+    need_set_w_ = 0;
+    reset_direction_state();
   }
 
   // 收敛效果检测：
   if (std::accumulate(ekf_.recent_nis_failures.begin(), ekf_.recent_nis_failures.end(), 0) >= (0.4 * ekf_.window_size)) {
     tools::logger()->debug("[Target] Bad Converge Found!");
     state_ = LOST;  // todo 可能要换成更好的重启滤波器方法
+    detect_count_ = 0;
+    temp_lost_count_ = 0;
+    need_set_w_ = 0;
+    reset_direction_state();
   }
 }
 
@@ -309,6 +330,9 @@ void Target::monitor_outpost_direction(const Armor & armor, std::chrono::steady_
   const double yaw = armor.ypr_in_world[0];
   if (dir_has_last_) {
     const double dt = tools::delta_time(t, dir_last_t_);
+    // 同一帧可能有多块同名装甲板依次 update，时间戳相同：只统计本帧第一块，
+    // 否则会把上一帧最后一块到本帧第一块的跨板跳变当成无效差值，还可能覆盖掉参照板
+    if (dt <= 0) return;
     const double d = tools::limit_rad(yaw - dir_last_yaw_);
     // 只累计连续帧；换板(约±2.09rad)或丢帧(间隔>0.1s)的差值丢弃
     if (dt > 0 && dt < 0.1 && std::abs(d) < 0.6) {
@@ -331,6 +355,13 @@ void Target::monitor_outpost_direction(const Armor & armor, std::chrono::steady_
     dir_bad_windows_ = 0;
     if (!dir_confirmed_) tools::logger()->info("[Target] outpost direction confirmed: w={:.3f}", w);
     dir_confirmed_ = true;
+    // 观测确认了转向，但滤波器转速落在 [0.5, 1.0) 时 set_w() 的符号门限(1.0)一直不通过，
+    // need_set_w_ 会永远保持 1、outpost_direction_confirmed() 永远为 false。0.5 s 内实际转过
+    // 0.7 rad 以上说明确实在转，直接按观测方向锁定 w，让 need_set_w_ 退出。
+    if (need_set_w_) {
+      ekf_.x[7] = observed_sign * 0.8 * M_PI;
+      set_w();
+    }
     return;
   }
   dir_confirmed_ = false;  // 观测到的转向与滤波器不一致：在纠正之前不再开火
