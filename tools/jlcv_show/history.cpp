@@ -70,7 +70,7 @@ void Channel::command(double time,double yaw,double pitch,bool control,bool shoo
   latest_.control=control;latest_.shoot=shoot;
 }
 void Channel::estimate(std::vector<ArmorPose> armors,std::optional<Eigen::Vector3d> aim,
-                       std::string target,const cv::Mat& image) {
+                       std::string target,const cv::Mat& image,double spin_speed,double measured_spin_speed) {
   armors.erase(std::remove_if(armors.begin(),armors.end(),[](const auto& p){return !p.xyza.allFinite();}),armors.end());
   if(aim && !aim->allFinite())aim.reset();
   const auto now=Clock::now();
@@ -82,6 +82,8 @@ void Channel::estimate(std::vector<ArmorPose> armors,std::optional<Eigen::Vector
   }
   std::lock_guard<std::mutex> lock(mutex_);
   latest_.armors=std::move(armors);latest_.aim=std::move(aim);latest_.target=std::move(target);
+  latest_.spin_speed=std::isfinite(spin_speed)?spin_speed:std::numeric_limits<double>::quiet_NaN();
+  latest_.measured_spin_speed=std::isfinite(measured_spin_speed)?measured_spin_speed:std::numeric_limits<double>::quiet_NaN();
   if(!preview.empty())latest_.preview=std::move(preview);
   estimate_at_=now;
 }

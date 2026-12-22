@@ -198,8 +198,18 @@ class Window : public QWidget {
     }
     displayed_time=s.time;setProperty("display_time",displayed_time);
     QString feedback=s.feedback_age<0?"暂无反馈":s.feedback_age>.5?"反馈已过期":QString("%1 ms").arg(number(s.feedback_age*1000,0));
-    metrics->setText(QString("<b>跟踪</b>　%1<br><br>控制　%2　　发射　%3<br><br>反馈　%4")
-      .arg(s.target.empty()?"暂无目标":QString::fromStdString(s.target),s.control?"开":"关",s.shoot?"1":"0",feedback));
+    QString spin;
+    if(std::isfinite(s.spin_speed) || std::isfinite(s.measured_spin_speed)) {
+      auto speed=[](double value) {
+        if(!std::isfinite(value))return QString("—");
+        return QString("%1 rad/s（%2 °/s）").arg(number(value,3))
+          .arg(number(value*180/3.14159265358979323846,1));
+      };
+      spin=QString("<br><br>前哨站转速　锁定 <b>%1</b><br>　　　　　　实测 <b>%2</b>")
+        .arg(speed(s.spin_speed),speed(s.measured_spin_speed));
+    }
+    metrics->setText(QString("<b>跟踪</b>　%1<br><br>控制　%2　　发射　%3<br><br>反馈　%4%5")
+      .arg(s.target.empty()?"暂无目标":QString::fromStdString(s.target),s.control?"开":"关",s.shoot?"1":"0",feedback,spin));
     camera->sample=s;world->sample=s;camera->update();world->update();for(auto* plot:plots){plot->sample=s;plot->update();}
   }
   void closeEvent(QCloseEvent* e) override {

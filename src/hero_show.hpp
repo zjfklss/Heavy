@@ -1,5 +1,6 @@
 #pragma once
 // Read-only adapters from existing hero outputs to the diagnostic dashboard. No algorithm state changes here.
+#include <limits>
 #include <list>
 
 #include "tasks/auto_aim/target.hpp"
@@ -13,9 +14,15 @@ inline void publish_hero_estimate(
   if (!display) return;
   std::vector<tools::jlcv_show::ArmorPose> plates;
   std::string name;
+  double spin_speed = std::numeric_limits<double>::quiet_NaN();
+  double measured_spin_speed = std::numeric_limits<double>::quiet_NaN();
   if (!targets.empty()) {
     const auto & target = targets.front();
     name = auto_aim::ARMOR_NAMES.at(target.name);
+    if (target.name == auto_aim::outpost) {
+      spin_speed = target.ekf_x()[7];  // 锁定(EKF 设定)角速度 w，rad/s
+      if (const auto measured = target.measured_spin_speed()) measured_spin_speed = *measured;
+    }
     for (const auto & xyza : target.armor_xyza_list())
       plates.push_back(
         {xyza, target.armor_type == auto_aim::big ? .23 : .135, .125,
@@ -23,5 +30,6 @@ inline void publish_hero_estimate(
   }
   std::optional<Eigen::Vector3d> point;
   if (aim.valid) point = aim.xyza.head<3>();
-  display->estimate(std::move(plates), std::move(point), std::move(name), image);
+  display->estimate(
+    std::move(plates), std::move(point), std::move(name), image, spin_speed, measured_spin_speed);
 }

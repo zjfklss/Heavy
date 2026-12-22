@@ -227,10 +227,14 @@ void outpost_direction_correction()
   require(target.state(), "Outpost stays tracked while spinning forward");
   require(target.ekf_x()[7] > 1.0, "Forward spin gives positive w");
   require(target.outpost_direction_confirmed(), "Observed rotation confirms the direction");
+  require(target.measured_spin_speed().has_value(), "Measured spin speed becomes available");
+  require(std::abs(*target.measured_spin_speed() - 2.5) < 0.2, "Measured spin speed matches observed rotation");
   feed(-1, 4.0);
   require(target.state(), "Outpost stays tracked after the spin reverses");
   require(target.ekf_x()[7] < -1.0, "Reversed spin flips the sign of w");
   require(target.outpost_direction_confirmed(), "Reversed direction is confirmed again");
+  require(target.measured_spin_speed().has_value() && *target.measured_spin_speed() < -2.3 && *target.measured_spin_speed() > -2.7,
+          "Measured spin speed follows the reversed rotation");
 }
 
 void repeated_outpost_window(const std::string & config_path, const YAML::Node & config)

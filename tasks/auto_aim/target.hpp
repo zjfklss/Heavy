@@ -44,6 +44,9 @@ public:
   // 前哨站：转向已被装甲板朝向的实际变化确认过(见 monitor_outpost_direction)。没确认前 Shooter 不开火，
   // 因为 w 的符号一旦是错的，开火窗口整个错位，必然打偏。
   bool outpost_direction_confirmed() const { return dir_confirmed_ && !need_set_w_; }
+  // 前哨站实测转速(rad/s，带符号)：按装甲板朝向的实际变化率统计，与 EKF 里被 set_w 锁定的 w 区分开。
+  // 还没有足够的连续观测时返回空。
+  std::optional<double> measured_spin_speed() const { return dir_rate_; }
 
   Target() = default;
   Target(
@@ -88,6 +91,7 @@ private:
   std::chrono::steady_clock::time_point dir_last_t_;
   double dir_acc_ = 0;     // 窗口内装甲板朝向净转角 rad
   double dir_time_ = 0;    // 窗口已累计时间 s
+  std::optional<double> dir_rate_;  // 最近一次实测角速度 rad/s（窗口内实时更新，窗口结束定格）
   int dir_bad_windows_ = 0;
   bool dir_confirmed_ = false;
   void monitor_outpost_direction(const Armor & armor, std::chrono::steady_clock::time_point t);

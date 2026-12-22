@@ -51,6 +51,13 @@ void history_checks() {
   check(c.snapshot().armors.size()==4,"Estimated car geometry was lost");
   c.estimate(plates(3),std::nullopt,"outpost",{});
   check(c.snapshot().armors.size()==3,"Outpost was fabricated as four plates");
+  check(!std::isfinite(c.snapshot().spin_speed),"Estimate without spin speed reported one");
+  c.estimate(plates(3),std::nullopt,"outpost",{},2.513,2.48);
+  check(std::abs(c.snapshot().spin_speed-2.513)<1e-9,"Outpost locked spin speed was not published");
+  check(std::abs(c.snapshot().measured_spin_speed-2.48)<1e-9,"Outpost measured spin speed was not published");
+  c.estimate(plates(3),std::nullopt,"outpost",{},std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::quiet_NaN());
+  check(!std::isfinite(c.snapshot().spin_speed),"Stale locked spin speed survived the next estimate");
+  check(!std::isfinite(c.snapshot().measured_spin_speed),"Stale measured spin speed survived the next estimate");
   ArmorPose pose;pose.xyza<<3,0,.4,0;pose.pitch=-15*radians;
   const auto n=plate_normal(pose),up=plate_up(pose);
   check(n.x()<0 && n.z()<0,"Outpost receiving-face normal is reversed");

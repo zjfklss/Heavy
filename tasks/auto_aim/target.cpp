@@ -184,6 +184,7 @@ void Target::reset_direction_state()
   dir_last_yaw_ = 0;
   dir_acc_ = 0;
   dir_time_ = 0;
+  dir_rate_.reset();
   dir_bad_windows_ = 0;
   dir_confirmed_ = false;
 }
@@ -344,8 +345,14 @@ void Target::monitor_outpost_direction(const Armor & armor, std::chrono::steady_
   dir_last_yaw_ = yaw;
   dir_last_t_ = t;
 
-  if (dir_time_ < 0.5) return;
+  if (dir_time_ < 0.5) {
+    // 窗口进行中：累计到 0.1 s 就以当前净转角/时间作为实测转速的实时估计
+    if (dir_time_ >= 0.1) dir_rate_ = dir_acc_ / dir_time_;
+    return;
+  }
   const double acc = dir_acc_;
+  const double span = dir_time_;
+  dir_rate_ = acc / span;  // 窗口结束：定格本窗口的实测转速 rad/s
   dir_acc_ = dir_time_ = 0;
   // 正常转速 0.8π rad/s 时 0.5 s 约转 1.26 rad，0.7 rad 以上才认为转向可信
   if (std::abs(acc) < 0.7) { dir_bad_windows_ = 0; return; }

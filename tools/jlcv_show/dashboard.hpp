@@ -7,6 +7,7 @@
 #include <chrono>
 #include <deque>
 #include <functional>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -29,6 +30,8 @@ struct Snapshot {
   std::optional<Eigen::Vector3d> aim;
   cv::Mat preview;
   std::string source="等待数据",status="正在启动",target;
+  double spin_speed=std::numeric_limits<double>::quiet_NaN();  // 前哨站锁定(EKF)角速度 rad/s，非前哨站为 NaN
+  double measured_spin_speed=std::numeric_limits<double>::quiet_NaN();  // 前哨站实测角速度 rad/s，无实测为 NaN
   double time=0,feedback_age=-1,estimate_age=-1;
   bool control=false,shoot=false;
 };
@@ -46,7 +49,9 @@ class Channel {
   void feedback(double time,double yaw,double pitch);
   void command(double time,double yaw,double pitch,bool control,bool shoot);
   void estimate(std::vector<ArmorPose> armors,std::optional<Eigen::Vector3d> aim,
-                std::string target,const cv::Mat& image);
+                std::string target,const cv::Mat& image,
+                double spin_speed=std::numeric_limits<double>::quiet_NaN(),
+                double measured_spin_speed=std::numeric_limits<double>::quiet_NaN());
   Snapshot snapshot() const;
   bool stopping() const { return stopping_.load(); }
   void stop() { stopping_=true; }

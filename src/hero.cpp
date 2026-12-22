@@ -4,6 +4,7 @@
 #include <atomic>
 #include <csignal>
 #include <condition_variable>
+#include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -442,6 +443,19 @@ int run_hero(int argc, char ** argv, tools::jlcv_show::Channel * display)
               tools::draw_points(image, solver.reproject_armor(output.aim.xyza.head<3>(), output.aim.xyza[3], target.armor_type, target.name), {0, 0, 255});
           }
           tools::draw_text(image, "yaw=" + std::to_string(ypr[0]) + " pitch=" + std::to_string(-ypr[1]), {10, 30}, {255, 255, 255});
+          if (!targets.empty() && targets.front().name == auto_aim::outpost) {
+            const double w = targets.front().ekf_x()[7];
+            const auto measured = targets.front().measured_spin_speed();
+            char label[128];
+            if (measured && std::isfinite(*measured))
+              std::snprintf(
+                label, sizeof(label), "outpost w_lock=%.3f rad/s (%.1f deg/s)  w_measured=%.3f rad/s (%.1f deg/s)", w,
+                w * 180 / CV_PI, *measured, *measured * 180 / CV_PI);
+            else
+              std::snprintf(
+                label, sizeof(label), "outpost w_lock=%.3f rad/s (%.1f deg/s)  w_measured=--", w, w * 180 / CV_PI);
+            tools::draw_text(image, label, {10, 60}, {255, 255, 255});
+          }
           if (display) {
             publish_hero_estimate(display, targets, output.aim, image);
           } else {
